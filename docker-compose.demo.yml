@@ -51,6 +51,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        # figé au build : sans cela le site de démo viserait « api », c'est-à-dire la production
+        API_INTERNAL_URL: http://jjd-demo-api:4100
     container_name: jjd-demo-web
     restart: unless-stopped
     depends_on:

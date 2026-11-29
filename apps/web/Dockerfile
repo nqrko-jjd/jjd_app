@@ -20,8 +20,10 @@ ENV NODE_ENV=production
 # Le navigateur parle à l'API via le proxy same-origin /jjd-api -> pas d'URL publique.
 ENV NEXT_PUBLIC_API_URL=""
 # Les rewrites (/jjd-api, /uploads) sont figées au build -> pointer le nom de
-# service interne. Doit correspondre au service « api » du docker-compose.
-ENV API_INTERNAL_URL="http://api:4100"
+# conteneur. Utiliser le nom de conteneur (unique) : sur le réseau partagé « edge », le nom « api » désigne
+# plusieurs piles (production, démonstration des boutiques).
+ARG API_INTERNAL_URL="http://jjd-api:4100"
+ENV API_INTERNAL_URL=$API_INTERNAL_URL
 RUN npm run build --workspace @jjd/web
 
 # ---------- image finale (sortie standalone) ----------

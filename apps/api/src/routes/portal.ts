@@ -19,7 +19,7 @@ import { insensitive } from '../lib/search.js';
 import { env } from '../env.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
-import { attachPortalUser, requirePortal, signPortalToken, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
+import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
 
@@ -61,6 +61,12 @@ const NEXT_STEP_LABEL: Partial<Record<WorksiteStatus, string>> = {
   to_invoice: 'Envoi de la facture',
 };
 
+/** Compte client actif qui a le droit de se connecter (les comptes de démonstration sont refusés en production). */
+async function findClient(email: string) {
+  if (demoPortalBlocked(email)) return null;
+  return prisma.user.findFirst({ where: { email, role: 'client', active: true } });
+}
+
 /* ---------------------------------------------------- connexion (lien magique) */
 
 portalRouter.post(
@@ -70,7 +76,7 @@ portalRouter.post(
     // anti mail-bombing : quelques demandes par adresse et par visiteur
     assertLoginAllowed(`portal:${email}`, req.ip || 'unknown');
     recordLoginFailure(`portal:${email}`, req.ip || 'unknown');
-    const user = await prisma.user.findFirst({ where: { email, role: 'client', active: true } });
+    const user = await findClient(email);
     // réponse identique que le compte existe ou non (anti-énumération)
     let devToken: string | undefined;
     if (user) {
@@ -98,7 +104,7 @@ portalRouter.post(
     const token = String(req.body?.token ?? '');
     const row = await prisma.loginToken.findUnique({ where: { token } });
     if (!row || row.usedAt || row.expiresAt < new Date()) throw new HttpError(400, 'Lien invalide ou expiré');
-    const user = await prisma.user.findFirst({ where: { email: row.email, role: 'client', active: true } });
+    const user = await findClient(row.email);
     if (!user) throw new HttpError(400, 'Compte introuvable');
     await prisma.loginToken.update({ where: { token }, data: { usedAt: new Date() } });
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
@@ -116,7 +122,7 @@ portalRouter.post(
     const email = z.string().trim().email().parse(req.body?.email).toLowerCase();
     assertLoginAllowed(`portal:${email}`, req.ip || 'unknown');
     recordLoginFailure(`portal:${email}`, req.ip || 'unknown');
-    const user = await prisma.user.findFirst({ where: { email, role: 'client', active: true } });
+    const user = await findClient(email);
     // réponse identique que le compte existe ou non (anti-énumération)
     let devCode: string | undefined;
     if (user) {
@@ -157,7 +163,7 @@ portalRouter.post(
     const token = `code:${email}:${code}`;
     const row = await prisma.loginToken.findUnique({ where: { token } });
     if (!row || row.usedAt || row.expiresAt < new Date()) throw invalid();
-    const user = await prisma.user.findFirst({ where: { email, role: 'client', active: true } });
+    const user = await findClient(email);
     if (!user) throw invalid();
     // usage unique, même si deux requêtes arrivent en même temps
     const claimed = await prisma.loginToken.updateMany({ where: { token, usedAt: null }, data: { usedAt: new Date() } });
@@ -180,7 +186,7 @@ portalRouter.post(
     const ip = req.ip || 'unknown';
     assertLoginAllowed(`portalpwd:${email}`, ip);
     const user = email && password.length <= 200
-      ? await prisma.user.findFirst({ where: { email, role: 'client', active: true } })
+      ? await findClient(email)
       : null;
     const ok = user ? await verifyPassword(password, user.passwordHash) : false;
     if (!user || !ok) {

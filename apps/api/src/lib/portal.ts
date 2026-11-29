@@ -31,6 +31,12 @@ declare global {
   }
 }
 
+/** Les comptes « @portail.demo » (mot de passe et codes publics) n'ont leur place que dans l'espace de démonstration
+ *  séparé (JJD_STORE_REVIEW). En production ils sont refusés partout : ils pouvaient ouvrir de vraies données clients. */
+export function demoPortalBlocked(email: string): boolean {
+  return process.env.NODE_ENV === 'production' && process.env.JJD_STORE_REVIEW !== '1' && /@portail\.demo$/i.test(email);
+}
+
 export function signPortalToken(userId: string): string {
   return jwt.sign({ sub: userId, portal: true }, env.jwtSecret, { expiresIn: '30d' });
 }
@@ -42,7 +48,7 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
     const p = jwt.verify(h.slice(7), env.jwtSecret) as { sub: string; portal?: boolean };
     if (!p.portal) return next();
     const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true } });
-    if (u && u.active && u.role === 'client') {
+    if (u && u.active && u.role === 'client' && !demoPortalBlocked(u.email)) {
       req.portalUser = {
         id: u.id,
         email: u.email,

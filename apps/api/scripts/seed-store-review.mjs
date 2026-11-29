@@ -27,6 +27,19 @@ try {
       await tx.setting.create({ data: { key: 'store_review_fixture', value: { version: 1, personId: person.id, worksiteId: site.id } } });
     });
   }
+  // Espace client de démonstration : un client fictif relié au chantier fictif (idempotent).
+  {
+    const { worksiteId } = (await p.setting.findUnique({ where: { key: 'store_review_fixture' } })).value;
+    const passwordHash = await bcrypt.hash(process.env.REVIEW_PASSWORD, 12);
+    let contact = await p.contact.findFirst({ where: { name: 'Client Démo (fictif)' } });
+    contact ??= await p.contact.create({ data: { name: 'Client Démo (fictif)', normalizedName: 'client demo fictif', type: 'client', kind: 'individual', city: 'Bruxelles' } });
+    await p.worksite.update({ where: { id: worksiteId }, data: { clientId: contact.id } });
+    await p.user.upsert({
+      where: { email: 'client@portail.demo' },
+      update: { passwordHash, role: 'client', active: true, contactId: contact.id },
+      create: { email: 'client@portail.demo', passwordHash, role: 'client', contactId: contact.id },
+    });
+  }
   // Keep the review planning useful without deleting reviewer-created data.
   const fixture = (await p.setting.findUnique({ where: { key: 'store_review_fixture' } })).value;
   const start = new Date(); start.setHours(0, 0, 0, 0);

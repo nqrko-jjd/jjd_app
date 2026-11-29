@@ -12,7 +12,7 @@ interface Data {
     id: string; ref: string; title: string; status: string; statusLabel: string;
     address: string; building: { id: string; name: string } | null;
     startedOn: string | null; endedOn: string | null; description: string | null;
-    nextStep: string | null;
+    nextStep: string | null; coverUrl: string | null;
   };
   manager: { name: string | null; phone: string | null } | null;
   quotes: { id: string; number: string; title: string | null; status: string; hasPdf: boolean; totalHt: number; totalTtc: number; issuedOn: string | null }[];
@@ -113,6 +113,13 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
         <div className="eyebrow" style={{ color: 'var(--p-ink-3)' }}>INTERVENTION {w.ref}{w.address ? ` · ${w.address}` : ''}</div>
         <h1 style={{ margin: '0.3rem 0 1.2rem' }}>{w.title}</h1>
 
+        {w.coverUrl && (
+          <div className="p-cover">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={w.coverUrl} alt={w.title} />
+          </div>
+        )}
+
         <div className="p-cols">
           <div style={{ display: 'grid', gap: '1.3rem' }}>
             <div className="p-card p-card-pad">
@@ -171,10 +178,13 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                       p.video ? (
                         <video key={p.id} src={p.url} controls preload="metadata" style={{ width: '100%', borderRadius: 8 }} />
                       ) : (
-                        <a key={p.id} href={p.url} target="_blank" rel="noreferrer">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} />
-                        </a>
+                        <figure key={p.id}>
+                          <a href={p.url} target="_blank" rel="noreferrer">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} loading="lazy" />
+                          </a>
+                          <figcaption>{p.caption ? <strong>{p.caption}</strong> : null}<span>{d(p.createdAt)}</span></figcaption>
+                        </figure>
                       )
                     ))}
                   </div>

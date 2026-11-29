@@ -15,6 +15,7 @@ import bcrypt from 'bcryptjs';
 import { normalizeName, computeDocTotals, belgianStructuredComm, formatDocNumber } from '@jjd/shared';
 import { CATEGORY_SEED } from '../prisma/categories.js';
 import { readFileSync } from 'node:fs';
+import { addDemoPhotos, type DemoSite } from './demo-photos.js';
 
 if (process.env.JJD_DEMO !== '1' || !/\/jjd_demo(?:\?|$)/.test(process.env.DATABASE_URL ?? '') || (process.env.DEMO_PASSWORD ?? '').length < 8) {
   throw new Error('Démo : base dédiée « jjd_demo », JJD_DEMO=1 et DEMO_PASSWORD (8 caractères min.) obligatoires.');
@@ -250,6 +251,7 @@ async function main() {
   const nextNo = (kind: string, date: Date) => { const y = date.getFullYear(); const k = `${kind}:${y}`; counters[k] = (counters[k] ?? 0) + 1; return formatDocNumber(kind, y, counters[k]!); };
   let commN = 410_000;
   const plannedSites: { id: string; ref: string; crew: string[]; vehicle: string; tasks: string[]; status: string; title: string }[] = [];
+  const photoSites: DemoSite[] = [];
 
   const TITLES: Record<string, [string, string]> = {
     'Rénovation salle de bain': ['Renovatie badkamer', 'Bathroom renovation'],
@@ -283,6 +285,8 @@ async function main() {
         lat: 50.85 + (rnd() - 0.5) * 0.25, lng: 4.4 + (rnd() - 0.5) * 0.35, source: S, createdAt: created,
       },
     });
+
+    photoSites.push({ id: ws.id, template: ti, status, clientName: c.name, lang: langOf.get(c.id) ?? 'fr' });
 
     // devis
     const lines = t.lines.map((l) => ({ kind: l.kind ?? 'item', label: l.label, description: l.description ?? null, qty: l.qty ?? 1, unit: l.unit ?? null, unitPriceHt: r2((l.unitPriceHt ?? 0) * (0.9 + rnd() * 0.3)), discountPct: 0, vatRate: isAcp ? 0.21 : t.vat }));
@@ -424,6 +428,8 @@ async function main() {
     const site = await prisma.worksite.findFirst({ where: { ref: `R-${1001 + wsi}` } });
     if (site) await prisma.planningEvent.create({ data: { worksiteId: site.id, title, kind: 'meeting', startAt: d(day, 10), endAt: d(day, 11.5), status: 'confirmed', assignments: { create: [{ personId: people[0]!.id }] }, source: S } as never });
   }
+
+  await addDemoPhotos(prisma, photoSites, { id: adminId, name: people[0]!.name }, [...acps.map((a) => a.id), promoter.id]);
 
   await prisma.setting.create({ data: { key: MARK, value: { version: 1, createdAt: new Date().toISOString(), worksites: plans.length } } });
   // traductions anglaises de l'interface déjà en cache : la démo s'affiche en anglais d'emblée, sans attendre DeepL

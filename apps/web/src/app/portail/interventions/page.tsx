@@ -12,7 +12,7 @@ interface WS {
   id: string; ref: string; title: string; status: string; statusLabel: string;
   priority: string; priorityLabel: string;
   building: { id: string; name: string } | null; manager: string | null;
-  startedOn: string | null; endedOn: string | null; updatedAt: string;
+  startedOn: string | null; endedOn: string | null; updatedAt: string; coverUrl: string | null;
 }
 
 const STATUS_DOT: Record<string, string> = {
@@ -61,7 +61,8 @@ export default function PortalInterventions() {
           <div className="p-ilist">
             {items.map((w) => (
               <div key={w.id} className="p-irow" onClick={() => router.push(`/portail/chantier/${w.id}`)}>
-                <span className="ico">⌂</span>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {w.coverUrl ? <img className="thumb" src={w.coverUrl} alt="" loading="lazy" /> : <span className="ico">⌂</span>}
                 <div className="body">
                   <div className="t">{w.title}</div>
                   <div className="s">{w.building?.name ?? ''}{w.building?.name ? ` · ${w.ref}` : w.ref}</div>

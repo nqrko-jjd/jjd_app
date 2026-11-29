@@ -372,11 +372,12 @@ portalRouter.get(
     // Client particulier (pas syndic, pas résident d'un immeuble) avec un seul chantier ouvert :
     // on met en avant sa progression, comme la maquette ("Avancement des travaux").
     const single = scopeKind === 'client' && open.length === 1 ? open[0]! : null;
+    const covers = await coverByWorksite(worksites.slice(0, 6).map((w) => w.id).concat(single ? [single.id] : []));
     const singleProject = single ? {
       id: single.id, ref: single.ref, title: single.title,
       building: single.acp?.name ?? null,
       address: [single.acp?.address, single.acp?.city].filter(Boolean).join(', ') || null,
-      photoThumbUrl: single.acp?.photoThumbUrl ?? null,
+      photoThumbUrl: covers.get(single.id) ?? single.acp?.photoThumbUrl ?? null,
       status: single.status, statusLabel: wsLabel(single.status, single.documents[0]?.status),
       progressPct: realProgress(single.status, evBy.get(single.id) ?? [], await prisma.worksiteTask.groupBy({ by: ['status'], where: { worksiteId: single.id }, _count: true }).then((g) => ({ done: g.filter((x) => x.status === 'done').reduce((n, x) => n + x._count, 0), total: g.reduce((n, x) => n + x._count, 0) }))),
       nextStep: NEXT_STEP_LABEL[single.status as WorksiteStatus] ?? null,
@@ -406,6 +407,7 @@ portalRouter.get(
         statusLabel: wsLabel(w.status, w.documents[0]?.status), priority: w.priority,
       })),
       recentInterventions: worksites.slice(0, 6).map((w) => ({
+        coverUrl: covers.get(w.id) ?? null,
         id: w.id, ref: w.ref, title: w.title, building: w.acp?.name ?? null,
         status: w.status, statusLabel: wsLabel(w.status, w.documents[0]?.status),
         priority: w.priority, priorityLabel: prioLabel(w.priority),
@@ -492,8 +494,10 @@ portalRouter.get(
       take: 300,
       include: { acp: { select: { id: true, name: true } }, manager: { select: { displayName: true, firstName: true } } },
     });
+    const covers = await coverByWorksite(items.map((w) => w.id));
     res.json({
       items: items.map((w) => ({
+        coverUrl: covers.get(w.id) ?? null,
         id: w.id, ref: w.ref, title: w.title,
         status: w.status, statusLabel: wsLabel(w.status),
         priority: w.priority, priorityLabel: prioLabel(w.priority),
@@ -625,6 +629,22 @@ portalRouter.get(
 
 /* ----------------------------------------------------------------- chantiers */
 
+/** Dernière photo partagée de chaque chantier (vignette, image de tête) : uniquement ce que le client a le droit de voir. */
+async function coverByWorksite(ids: string[]): Promise<Map<string, string>> {
+  const covers = new Map<string, string>();
+  if (!ids.length) return covers;
+  const rows = await prisma.message.findMany({
+    where: { kind: 'photo', fileUrl: { not: null }, thread: { worksiteId: { in: ids } }, OR: [{ audience: 'client' }, { sharedWithClient: true }] },
+    orderBy: { createdAt: 'desc' },
+    select: { fileUrl: true, thumbUrl: true, thread: { select: { worksiteId: true } } },
+  });
+  for (const m of rows) {
+    const id = m.thread.worksiteId;
+    if (id && !covers.has(id)) covers.set(id, m.thumbUrl ?? m.fileUrl!);
+  }
+  return covers;
+}
+
 async function loadWorksite(u: PortalUser, id: string) {
   const w = await prisma.worksite.findFirst({
     where: { id, ...worksiteScope(u) },
@@ -687,6 +707,7 @@ portalRouter.get(
         address: [w.address, w.city].filter(Boolean).join(', '),
         building: w.acp, startedOn: w.startedOn, endedOn: w.endedOn,
         description: w.description,
+        coverUrl: [...messages].reverse().find((m) => m.kind === 'photo' && m.fileUrl)?.fileUrl ?? null,
         nextStep: NEXT_STEP_LABEL[w.status as WorksiteStatus] ?? null,
         stage: clientStage(w.status),
       },

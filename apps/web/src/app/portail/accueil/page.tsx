@@ -22,7 +22,7 @@ interface Dash {
   kpis: { buildings: number; interventionsActive: number; quotesToValidate: number | null; urgent: number };
   urgentItems: { id: string; ref: string; title: string; building: string | null; statusLabel: string; priority: string }[];
   recentInterventions: {
-    id: string; ref: string; title: string; building: string | null; status: string; statusLabel: string;
+    coverUrl: string | null; id: string; ref: string; title: string; building: string | null; status: string; statusLabel: string;
     priority: string; priorityLabel: string; manager: string | null; updatedAt: string; invoiceStatus: string | null;
     stage: number; nextVisit: { startAt: string; allDay: boolean } | null;
   }[];
@@ -233,7 +233,8 @@ export default function PortalDashboard() {
                 <div className="p-ilist">
                   {d.recentInterventions.map((w) => (
                     <div key={w.id} className="p-irow" onClick={() => router.push(`/portail/chantier/${w.id}`)}>
-                      <span className="ico">⌂</span>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {w.coverUrl ? <img className="thumb" src={w.coverUrl} alt="" loading="lazy" /> : <span className="ico">⌂</span>}
                       <div className="body">
                         <div className="t">{w.title}</div>
                         <div className="s">{[w.building, w.ref].filter(Boolean).join(' · ')}</div>

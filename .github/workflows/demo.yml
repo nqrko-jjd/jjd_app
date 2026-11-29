@@ -11,6 +11,10 @@ on:
         description: 'Recréer toutes les données de démo'
         type: boolean
         default: false
+      branche:
+        description: 'Branche à montrer sur la démo (ex. feat/portail-client) — la production reste sur main'
+        type: string
+        default: main
       https:
         description: 'Activer demo.jjd-consult.be (une seule fois, après le DNS) : recharge le nginx partagé + certificat'
         type: boolean
@@ -26,11 +30,12 @@ jobs:
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
           RESET: ${{ inputs.reset }}
           HTTPS: ${{ inputs.https }}
+          BRANCHE: ${{ inputs.branche }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: DEMO_PASSWORD,RESET,HTTPS
+          envs: DEMO_PASSWORD,RESET,HTTPS,BRANCHE
           script_stop: true
           command_timeout: 30m
           script: |
@@ -46,9 +51,18 @@ jobs:
               } > .env.demo
             fi
             export DEMO_PASSWORD
-            docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+            PROD="$(pwd)"
+            # La démo se construit dans sa propre copie du code : on peut y montrer une branche sans toucher à la production.
+            SRC="$PROD-demo-src"
+            [ -d "$SRC/.git" ] || git clone -q "$(git remote get-url origin)" "$SRC"
+            BRANCHE="${BRANCHE:-main}"
+            case "$BRANCHE" in *[!A-Za-z0-9._/-]*) echo "Nom de branche invalide"; exit 1;; esac
+            git -C "$SRC" fetch -q origin "$BRANCHE"
+            git -C "$SRC" checkout -q -f FETCH_HEAD
+            cd "$SRC"
+            docker compose -f docker-compose.demo.yml --env-file "$PROD/.env.demo" up -d --build
             if [ "$RESET" = "true" ]; then
-              docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T api npx tsx scripts/seed-sales-demo.ts --reset
+              docker compose -f docker-compose.demo.yml --env-file "$PROD/.env.demo" exec -T api npx tsx scripts/seed-sales-demo.ts --reset
             fi
             if [ "$HTTPS" = "true" ]; then
               # nginx partagé (pile Bricoloc) : on teste d'abord la nouvelle config dans un conteneur jetable avec les mêmes montages.
@@ -66,4 +80,4 @@ jobs:
               docker exec "$NG" nginx -s reload
             fi
             docker image prune -f
-            echo "Démo à jour : $(git rev-parse --short HEAD)"
+            echo "Démo à jour : $BRANCHE @ $(git rev-parse --short HEAD)"

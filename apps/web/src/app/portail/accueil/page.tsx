@@ -2,8 +2,10 @@
 import { dateLocale } from '@/lib/ui-language';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ClipboardList } from 'lucide-react';
+import { useState } from 'react';
+import { CalendarClock, ClipboardList, MessageCircle, Plus } from 'lucide-react';
 import { portalDownload, usePortalApi, usePortalGuard } from '@/lib/portal';
+import { BuildingArt, PayModal, Phases, Ring, STAGES, TodoList, Tracker, visitLabel, type Phase, type Todo } from '../parts';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/States';
 import { PortalShell } from '../PortalShell';
 
@@ -13,13 +15,16 @@ interface Dash {
     id: string; ref: string; title: string; building: string | null; address: string | null;
     photoThumbUrl: string | null; status: string; statusLabel: string; progressPct: number;
     nextStep: string | null; manager: string | null;
+    stage: number; phases: Phase[]; nextVisit: { startAt: string; endAt: string; allDay: boolean } | null;
   } | null;
+  todo: Todo[];
   portfolio: { id: string; name: string; city: string | null; lotCount: number | null; photoThumbUrl: string | null; open: number }[];
   kpis: { buildings: number; interventionsActive: number; quotesToValidate: number | null; urgent: number };
   urgentItems: { id: string; ref: string; title: string; building: string | null; statusLabel: string; priority: string }[];
   recentInterventions: {
     id: string; ref: string; title: string; building: string | null; status: string; statusLabel: string;
     priority: string; priorityLabel: string; manager: string | null; updatedAt: string; invoiceStatus: string | null;
+    stage: number; nextVisit: { startAt: string; allDay: boolean } | null;
   }[];
   weekPlanning: { days: { label: string; date: string; items: { time: string; label: string; worksiteId: string | null }[] }[] };
   quotesToValidate: { id: string; number: string; title: string | null; totalHt: number; building: string | null; worksiteId: string | null; worksiteRef: string | null; issuedOn: string | null }[];
@@ -36,10 +41,6 @@ function invoiceTag(status: string | null) {
   );
 }
 
-const STATUS_DOT: Record<string, string> = {
-  scheduled: 'gold', in_progress: 'ok', on_hold: 'blue', done: 'ok', to_invoice: 'ok',
-  invoiced: 'grey', closed: 'grey', lead: 'grey', quote_sent: 'grey', to_plan: 'grey', cancelled: 'crit',
-};
 function fdate(s: string | null) {
   if (!s) return '—';
   return new Date(s).toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -52,6 +53,8 @@ export default function PortalDashboard() {
   const { me, loading } = usePortalGuard();
   const router = useRouter();
   const { data: d, error, reload } = usePortalApi<Dash>(me ? '/dashboard' : null);
+  const residentReqs = usePortalApi<{ items: { id: string; title: string; reference: string; building: string | null; unit: string | null; createdAt: string; statusLabel: string; stage: number; worksiteId: string | null }[] }>(me?.access === 'limited' ? '/requests' : null).data;
+  const [pay, setPay] = useState<string | null>(null);
 
   if (loading || !me) return null;
 
@@ -61,7 +64,8 @@ export default function PortalDashboard() {
 
   const name = d?.greeting.name ?? me.label;
   // pour un particulier on garde juste le prénom ; pour un syndic / une ACP on garde le nom complet
-  const greetName = me.isSyndic || me.access === 'limited' ? name : name.split(/[\s,]+/)[0];
+  // syndic / promoteur : le nom complet ; une famille ou un couple aussi (« Famille Dupont », « Marie et Luc ») ; sinon le prénom
+  const greetName = me.isSyndic || me.scope === 'promoter' || /^(famille|familie|family)\b|\s(et|en|and|&)\s/i.test(name) ? name : name.split(/[\s,]+/)[0];
   const alert = d?.urgentItems[0];
   const portfolio = me.scope === 'syndic' || me.scope === 'promoter';
   const resident = me.access === 'limited';
@@ -71,8 +75,32 @@ export default function PortalDashboard() {
     <PortalShell>
       {error ? <ErrorState message={error} onRetry={reload} /> : !d ? <SkeletonRows rows={5} height={90} /> : (
         <>
+          {/* « Mon chantier » : le particulier voit d'abord où en sont SES travaux */}
+          {d.singleProject && (() => {
+            const sp = d.singleProject;
+            const cur = sp.phases.find((p) => p.state === 'current');
+            const visit = visitLabel(sp.nextVisit);
+            return (
+              <div className="p-hero p-proj p-rise">
+                <Ring pct={sp.progressPct} />
+                <div className="head">
+                  <div className="eyebrow">{`Bonjour ${greetName} · votre chantier ${sp.ref}`}</div>
+                  <h1>{sp.title}</h1>
+                  {sp.address && <div className="addr">{sp.address}</div>}
+                </div>
+                <Tracker stage={sp.stage} />
+                <div className="facts">
+                  {visit && <span className="p-chip"><CalendarClock size={15} /> Prochain passage : <b>{visit}</b></span>}
+                  {cur && <span className="p-chip">En ce moment : <b>{cur.name}</b></span>}
+                  <Link href={`/portail/chantier/${sp.id}?discussion=1`} className="p-chip go"><MessageCircle size={15} /> {`Écrire à ${sp.manager ?? 'JJD'}`}</Link>
+                  <Link href={`/portail/chantier/${sp.id}`} className="p-chip">Tout le chantier →</Link>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Hero */}
-          <div className="p-hero">
+          {!d.singleProject && <div className="p-hero">
             <div className="eyebrow">{resident ? 'Espace résident' : me.scope === 'syndic' ? 'Espace syndic' : me.scope === 'promoter' ? 'Espace promoteur' : 'Votre projet'}</div>
             <h1>Bonjour, {greetName}</h1>
             <div className="sub">{resident ? 'Votre intervention, vos rendez-vous et vos échanges avec JJD.' : portfolio ? 'Vos dossiers et les prochaines actions, en un regard.' : 'L’avancement de vos travaux et votre prochaine étape.'}</div>
@@ -93,23 +121,62 @@ export default function PortalDashboard() {
                 </Link>
               )}
             </div>
-          </div>
+          </div>}
 
-          {/* Devis à valider */}
-          {!resident && d.quotesToValidate.length > 0 && (
-            <div className="p-panel" style={{ marginTop: '1.4rem' }}>
-              <div className="p-panel-h"><h2>Devis à valider</h2><span className="p-tag gold">{d.kpis.quotesToValidate ?? d.quotesToValidate.length} en attente</span></div>
-              {d.quotesToValidate.map((q) => (
-                <div key={q.id} className="p-doc-row">
-                  <span className="p-quote"><span className="ico">▤</span></span>
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{q.title ?? 'Devis'} · <span className="amt">{eur(q.totalHt)} HTVA</span></div>
-                    <div className="p-note">{q.building ?? q.worksiteRef ?? ''} · reçu le {fdate(q.issuedOn)}</div>
+          {/* À faire de votre côté : une ligne, une action (devis à lire et valider, facture à payer, signalement à traiter) */}
+          {!resident && (
+            <div className="p-panel p-rise" style={{ ['--i' as string]: 1 }}>
+              <div className="p-panel-h"><h2>À faire de votre côté</h2>{d.todo.length > 0 && <span className="p-tag gold">{d.todo.length}</span>}</div>
+              <TodoList items={d.todo} onPay={setPay} />
+            </div>
+          )}
+
+          {/* Les étapes + documents (particulier) */}
+          {d.singleProject && d.singleProject.phases.length > 0 && (
+            <div className="p-two">
+              <div className="p-panel p-rise" style={{ ['--i' as string]: 2 }}>
+                <div className="p-panel-h"><h2>Les étapes du chantier</h2><span className="p-note">{`${d.singleProject.phases.filter((p) => p.state === 'done').length} / ${d.singleProject.phases.length} terminées`}</span></div>
+                <Phases phases={d.singleProject.phases} />
+              </div>
+              <div className="p-panel p-rise" style={{ ['--i' as string]: 3 }}>
+                <div className="p-panel-h"><h2>Documents et paiements</h2></div>
+                {d.recentDocuments.map((doc) => (
+                  <div key={doc.id} className="p-doc-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700 }}>{doc.kindLabel} {doc.number}</div>
+                      <div className="p-note">{fdate(doc.issuedOn)}</div>
+                    </div>
+                    <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', alignItems: 'center' }}>
+                      {doc.kind === 'quote' ? <span className={`p-tag ${doc.status === 'accepted' ? 'ok' : doc.status === 'sent' ? 'gold' : 'grey'}`}>{doc.status === 'accepted' ? 'Accepté' : doc.status === 'sent' ? 'À valider' : 'Clôturé'}</span> : invoiceTag(doc.status)}
+                      {doc.kind === 'quote' ? <Link href={`/portail/devis/${doc.id}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Lire</Link>
+                        : doc.status !== 'paid' && (doc.kind === 'invoice' || doc.kind === 'deposit_invoice') ? <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>
+                        : <button type="button" className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={() => openPdf(doc.id)}>PDF</button>}
+                    </span>
                   </div>
-                  <Link href={q.worksiteId ? `/portail/chantier/${q.worksiteId}` : '/portail/devis'} className="p-btn-primary p-btn-gold" style={{ marginLeft: 'auto' }}>Consulter le devis</Link>
+                ))}
+                <Link href="/portail/documents" className="p-more">Tous les documents ›</Link>
+              </div>
+            </div>
+          )}
+
+          {/* Résident : ses signalements et leur avancement */}
+          {resident && (
+            <div className="p-panel p-rise">
+              <div className="p-panel-h"><h2>Mes signalements</h2><Link href="/portail/demande" className="p-btn-primary p-btn-gold" style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem' }}><Plus size={15} /> Signaler un problème</Link></div>
+              {!residentReqs ? <SkeletonRows rows={2} height={70} /> : residentReqs.items.length === 0 ? <p className="p-note">Aucun signalement pour l’instant. Un problème chez vous ou dans l’immeuble ? Signalez-le en quelques questions, avec une photo.</p> : (
+                <div style={{ display: 'grid', gap: '.9rem' }}>
+                  {residentReqs.items.map((r, i) => (
+                    <div key={r.id} className="p-card p-card-pad p-rise" style={{ ['--i' as string]: i }}>
+                      <div className="row" style={{ justifyContent: 'space-between', gap: '.6rem', alignItems: 'flex-start' }}>
+                        <div><b>{r.title}</b><div className="p-note">{[r.unit, `signalé le ${fdate(r.createdAt)}`, r.reference].filter(Boolean).join(' · ')}</div></div>
+                        <span className={`p-tag ${r.stage >= 4 ? 'ok' : r.stage >= 2 ? 'gold' : 'grey'}`}>{r.stage >= 0 ? STAGES[r.stage] : r.statusLabel}</span>
+                      </div>
+                      <div style={{ marginTop: '.8rem' }}><Tracker stage={r.stage} /></div>
+                      {r.worksiteId && <Link href={`/portail/chantier/${r.worksiteId}`} className="p-more" style={{ textAlign: 'left' }}>Suivre l’intervention ›</Link>}
+                    </div>
+                  ))}
                 </div>
-              ))}
-              <Link href="/portail/devis" className="p-more">Voir tous les devis ›</Link>
+              )}
             </div>
           )}
 
@@ -127,7 +194,7 @@ export default function PortalDashboard() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <div className="photo"><img src={b.photoThumbUrl} alt="" /></div>
                     ) : (
-                      <div className="photo" style={{ display: 'grid', placeItems: 'center', fontSize: '1.6rem', color: 'var(--p-green-600)' }}>⌂</div>
+                      <div className="photo"><BuildingArt seed={b.name} /></div>
                     )}
                     <div className="body">
                       {b.city && <div className="eyebrow">{b.city}</div>}
@@ -141,50 +208,6 @@ export default function PortalDashboard() {
                 ))}
               </div>
             </>
-          )}
-
-          {/* Projet unique (client particulier) — avancement des travaux, comme la maquette */}
-          {d.singleProject && (
-            <Link href={`/portail/chantier/${d.singleProject.id}`} className="p-card" style={{ display: 'block', overflow: 'hidden' }}>
-              {d.singleProject.photoThumbUrl && (
-                <div style={{ height: 200 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={d.singleProject.photoThumbUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                </div>
-              )}
-              <div className="p-card-pad">
-                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    {d.singleProject.building && <div className="eyebrow">{d.singleProject.building}</div>}
-                    <h2>{d.singleProject.title}</h2>
-                    {d.singleProject.address && <p className="p-note" style={{ marginTop: '0.2rem' }}>{d.singleProject.address}</p>}
-                  </div>
-                  <span className="p-tag">{d.singleProject.statusLabel}</span>
-                </div>
-                <div style={{ marginTop: '1rem' }}>
-                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>Avancement des travaux</span>
-                    <span style={{ fontWeight: 700 }}>{d.singleProject.progressPct}%</span>
-                  </div>
-                  <div className="p-progress-track"><div className="p-progress-fill" style={{ width: `${d.singleProject.progressPct}%` }} /></div>
-                  {d.singleProject.nextStep && <p className="p-note" style={{ marginTop: '0.5rem' }}>Prochaine étape : {d.singleProject.nextStep}</p>}
-                </div>
-              </div>
-            </Link>
-          )}
-
-          {/* Interlocuteur JJD (client particulier) — contact humain direct, comme la maquette */}
-          {d.singleProject?.manager && (
-            <div className="p-card p-card-pad" style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-              <span className="p-avatar">{d.singleProject.manager.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}</span>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700 }}>{d.singleProject.manager}</div>
-                <div className="p-note">Votre interlocuteur · Chef de chantier</div>
-              </div>
-              <Link href={`/portail/chantier/${d.singleProject.id}?discussion=1`} className="p-btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
-                Écrire
-              </Link>
-            </div>
           )}
 
           {/* Alert */}
@@ -212,13 +235,13 @@ export default function PortalDashboard() {
                     <div key={w.id} className="p-irow" onClick={() => router.push(`/portail/chantier/${w.id}`)}>
                       <span className="ico">⌂</span>
                       <div className="body">
-                        <div className="t">{w.building ?? w.title}</div>
-                        <div className="s">{w.ref}</div>
+                        <div className="t">{w.title}</div>
+                        <div className="s">{[w.building, w.ref].filter(Boolean).join(' · ')}</div>
                       </div>
                       <div className="right">
-                        <span className={`p-dot ${STATUS_DOT[w.status] ?? 'grey'}`}>{w.statusLabel}</span>
-                        {invoiceTag(w.invoiceStatus)}
-                        <div className="d">{fdate(w.updatedAt)}</div>
+                        <div className="track-cell"><Tracker stage={w.stage} compact /><small>{w.statusLabel}</small></div>
+                        {!resident && invoiceTag(w.invoiceStatus)}
+                        <div className="d">{w.nextVisit ? `passage ${visitLabel(w.nextVisit)}` : fdate(w.updatedAt)}</div>
                       </div>
                       <span className="chev">→</span>
                     </div>
@@ -251,7 +274,7 @@ export default function PortalDashboard() {
           </div>
 
           {/* Documents récents */}
-          {!resident && d.recentDocuments.length > 0 && (
+          {!resident && !d.singleProject && d.recentDocuments.length > 0 && (
             <div>
               <h2 style={{ marginBottom: '0.9rem' }}>Documents et activité récente</h2>
               <div className="p-docs">
@@ -272,6 +295,7 @@ export default function PortalDashboard() {
           )}
         </>
       )}
+      {pay && <PayModal id={pay} onClose={() => { setPay(null); reload(); }} />}
     </PortalShell>
   );
 }

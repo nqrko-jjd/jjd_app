@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Building2 } from 'lucide-react';
 import { usePortalApi, usePortalGuard } from '@/lib/portal';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/States';
+import { BuildingArt } from '../parts';
 import { PortalShell } from '../PortalShell';
 
 interface Building {
@@ -32,7 +33,7 @@ export default function PortalBuildings() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <div className="photo"><img src={b.photoThumbUrl} alt="" /></div>
               ) : (
-                <div className="photo" style={{ display: 'grid', placeItems: 'center', fontSize: '1.6rem', color: 'var(--p-green-600)' }}>⌂</div>
+                <div className="photo"><BuildingArt seed={b.name} /></div>
               )}
               <div className="body">
                 {b.city && <div className="eyebrow">{b.city}</div>}

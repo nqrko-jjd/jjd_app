@@ -1,6 +1,8 @@
 'use client';
 import { dateLocale } from '@/lib/ui-language';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { PayModal } from '../parts';
 import Link from 'next/link';
 import { FileText } from 'lucide-react';
 import { portalDownload, usePortalApi, usePortalGuard } from '@/lib/portal';
@@ -30,7 +32,7 @@ function statusTag(doc: Doc) {
       : doc.status === 'declined' ? <span className="p-tag crit">Décliné</span>
       : null;
   }
-  if (doc.kind === 'invoice') {
+  if (doc.kind === 'invoice' || doc.kind === 'deposit_invoice') {
     return (
       <span className={`p-tag ${doc.status === 'paid' ? 'ok' : doc.status === 'overdue' ? 'crit' : 'gold'}`}>
         {doc.status === 'paid' ? 'Payée' : doc.status === 'overdue' ? 'En retard' : 'À payer'}
@@ -41,7 +43,13 @@ function statusTag(doc: Doc) {
 }
 
 export default function PortalDocuments() {
+  return <Suspense fallback={null}><PortalDocumentsInner /></Suspense>;
+}
+
+function PortalDocumentsInner() {
   const { me, loading } = usePortalGuard();
+  const sp = useSearchParams();
+  const [pay, setPay] = useState<string | null>(sp.get('payer'));
   const [kind, setKind] = useState('');
   const [paidFilter, setPaidFilter] = useState<'' | 'paid' | 'unpaid'>('');
   const { data, error, reload } = usePortalApi<{ items: Doc[] }>(me && me.access !== 'limited' ? `/documents?${kind ? `kind=${kind}` : ''}` : null);
@@ -49,7 +57,7 @@ export default function PortalDocuments() {
 
   const visible = (items ?? []).filter((doc) => {
     if (!paidFilter) return true;
-    if (doc.kind !== 'invoice') return false;
+    if (doc.kind !== 'invoice' && doc.kind !== 'deposit_invoice') return false;
     return paidFilter === 'paid' ? doc.status === 'paid' : doc.status !== 'paid';
   });
 
@@ -96,7 +104,9 @@ export default function PortalDocuments() {
                   <span className="p-note">{fdate(doc.issuedOn)}</span>
                   <span className="amt">{eur(doc.totalTtc)}</span>
                   {statusTag(doc)}
-                  {doc.worksiteId && <Link href={`/portail/chantier/${doc.worksiteId}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Voir</Link>}
+                  {(doc.kind === 'invoice' || doc.kind === 'deposit_invoice') && doc.status !== 'paid' && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>}
+                  {doc.kind === 'quote' ? <Link href={`/portail/devis/${doc.id}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Lire</Link>
+                    : doc.worksiteId && <Link href={`/portail/chantier/${doc.worksiteId}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Voir</Link>}
                   {doc.hasPdf && <button className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={() => openPdf(doc.id)}>PDF</button>}
                 </div>
               ))}
@@ -104,6 +114,7 @@ export default function PortalDocuments() {
           ))}
         </div>
       )}
+      {pay && <PayModal id={pay} onClose={() => setPay(null)} />}
     </PortalShell>
   );
 }

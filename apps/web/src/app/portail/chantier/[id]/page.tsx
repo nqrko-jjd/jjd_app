@@ -5,15 +5,18 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
-import { EmptyState, ErrorState, SkeletonRows } from '@/components/States';
+import { ErrorState, SkeletonRows } from '@/components/States';
+import { PayModal, Phases, Tracker, visitLabel, type Phase } from '../../parts';
 
 interface Data {
   worksite: {
     id: string; ref: string; title: string; status: string; statusLabel: string;
     address: string; building: { id: string; name: string } | null;
     startedOn: string | null; endedOn: string | null; description: string | null;
-    nextStep: string | null;
+    nextStep: string | null; stage: number;
   };
+  phases: Phase[];
+  nextVisit: { startAt: string; endAt: string; allDay: boolean } | null;
   manager: { name: string | null; phone: string | null } | null;
   quotes: { id: string; number: string; title: string | null; status: string; hasPdf: boolean; totalHt: number; totalTtc: number; issuedOn: string | null }[];
   invoices: { id: string; number: string; status: string; hasPdf: boolean; totalTtc: number; paidAmount: number; issuedOn: string | null; dueOn: string | null }[];
@@ -29,15 +32,6 @@ interface Data {
   access: 'full' | 'limited';
 }
 
-// Historique façon maquette : on n'affiche que les étapes déjà atteintes, avec une
-// courte phrase par étape (pas un stepper 1-2-3-4 qui prévisualise les étapes futures).
-const STEP_DEFS = [
-  { key: 'lead', label: 'Demande enregistrée', text: 'Votre dossier a été enregistré.' },
-  { key: 'scheduled', label: 'Planifiée', text: 'Une date d’intervention a été fixée.' },
-  { key: 'in_progress', label: 'En cours', text: 'L’équipe intervient sur place.' },
-  { key: 'done', label: 'Terminée', text: 'Les travaux sont terminés.' },
-  { key: 'invoiced', label: 'Facturée', text: 'La facture a été émise.' },
-];
 function eur(n: number) { return `${n.toLocaleString('fr-BE', { maximumFractionDigits: 2 })} €`; }
 function d(s: string | null) { return s ? new Date(s).toLocaleDateString(dateLocale()) : '—'; }
 
@@ -58,7 +52,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   const [msgOpen, setMsgOpen] = useState(sp.get('discussion') === '1');
   const full = data?.access !== 'limited';
   const [msg, setMsg] = useState('');
-  const [quoteNotes, setQuoteNotes] = useState<Record<string, string>>({});
+  const [pay, setPay] = useState<string | null>(null);
 
   const load = () => portalApi<Data>(`/worksites/${id}`).then((d) => { setData(d); setLoadError(null); }).catch((e) => setLoadError(e instanceof Error ? e.message : 'Erreur'));
   useEffect(() => { if (me) load(); }, [me, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,26 +70,11 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
     );
   }
   const w = data.worksite;
-  const stepIdx = w.status === 'scheduled' ? 1
-    : w.status === 'in_progress' ? 2
-    : w.status === 'done' || w.status === 'to_invoice' ? 3
-    : w.status === 'invoiced' || w.status === 'closed' || w.status === 'paid' ? 4
-    : 0;
 
   async function send() {
     if (!msg.trim()) return;
     await portalApi(`/worksites/${id}/messages`, { method: 'POST', body: { body: msg.trim() } });
     setMsg('');
-    load();
-  }
-  async function acceptQuote(qid: string) {
-    if (!confirm('Confirmer l’acceptation de ce devis ?')) return;
-    await portalApi(`/quotes/${qid}/accept`, { method: 'POST', body: { note: quoteNotes[qid]?.trim() || undefined } });
-    load();
-  }
-  async function declineQuote(qid: string) {
-    if (!confirm('Confirmer le refus de ce devis ?')) return;
-    await portalApi(`/quotes/${qid}/decline`, { method: 'POST', body: { note: quoteNotes[qid]?.trim() || undefined } });
     load();
   }
   async function openPdf(docId: string) {
@@ -128,18 +107,10 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                 </>
               )}
 
-              <h3 style={{ marginBottom: '0.7rem' }}>Suivi de l’intervention</h3>
-              <div className="p-timeline">
-                {STEP_DEFS.slice(0, stepIdx + 1).map((s) => (
-                  <div key={s.key} className="p-tstep">
-                    <span className="dot" />
-                    <div>
-                      <div className="label">{s.label}</div>
-                      <div className="desc">{s.text}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <h3 style={{ marginBottom: '0.8rem' }}>Où en est votre intervention</h3>
+              <Tracker stage={w.stage} />
+              {data.nextVisit && <p style={{ marginTop: '0.9rem' }}><span className="p-chip light">Prochain passage de l’équipe : <b>{visitLabel(data.nextVisit)}</b></span></p>}
+              {data.phases.length > 0 && <div style={{ marginTop: '1.3rem' }}><h3 style={{ marginBottom: '0.8rem' }}>Les étapes</h3><Phases phases={data.phases} /></div>}
               {w.nextStep && <p className="p-note" style={{ marginTop: '0.8rem' }}>Prochaine étape : {w.nextStep}</p>}
             </div>
 
@@ -204,48 +175,16 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
               <div className="p-panel">
                 <div className="p-panel-h"><h2>Documents</h2></div>
                 {data.quotes.length === 0 && data.invoices.length === 0 && <p className="p-note">Aucun devis ni facture pour cette intervention pour l’instant — ils apparaissent ici dès leur émission.</p>}
-                {data.quotes.map((q) => {
-                  const pending = q.status !== 'accepted' && q.status !== 'declined';
-                  return (
-                    <div key={q.id} className="p-doc-row" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: pending ? '0.6rem' : 0 }}>
-                      <div
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', cursor: !pending && q.hasPdf ? 'pointer' : 'default' }}
-                        onClick={() => !pending && q.hasPdf && openPdf(q.id)}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Devis {q.number}</div>
-                          <div className="p-note">{eur(q.totalTtc)} · {d(q.issuedOn)}</div>
-                        </div>
-                        {q.status === 'accepted' ? (
-                          <span className="p-tag ok">Accepté</span>
-                        ) : q.status === 'declined' ? (
-                          <span className="p-tag crit">Décliné</span>
-                        ) : q.hasPdf ? (
-                          <button className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={(e) => { e.stopPropagation(); openPdf(q.id); }}>
-                            PDF
-                          </button>
-                        ) : null}
-                      </div>
-                      {pending && (
-                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <input
-                            className="p-input"
-                            style={{ flex: 1, minWidth: 160 }}
-                            placeholder="Note pour JJD (facultatif)"
-                            value={quoteNotes[q.id] ?? ''}
-                            onChange={(e) => setQuoteNotes((s) => ({ ...s, [q.id]: e.target.value }))}
-                          />
-                          <button className="p-btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.78rem' }} onClick={() => acceptQuote(q.id)}>
-                            Accepter
-                          </button>
-                          <button className="p-btn-line" style={{ padding: '0.4rem 0.8rem', fontSize: '0.78rem' }} onClick={() => declineQuote(q.id)}>
-                            Refuser
-                          </button>
-                        </div>
-                      )}
+                {data.quotes.map((q) => (
+                  <div key={q.id} className="p-doc-row">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Devis {q.number}{q.title ? ` · ${q.title}` : ''}</div>
+                      <div className="p-note">{eur(q.totalTtc)} TVAC · {d(q.issuedOn)}</div>
                     </div>
-                  );
-                })}
+                    {q.status === 'accepted' ? <span className="p-tag ok">Accepté</span> : q.status === 'declined' ? <span className="p-tag crit">Décliné</span> : q.status === 'sent' ? <span className="p-tag gold">À valider</span> : null}
+                    <Link href={`/portail/devis/${q.id}`} className={q.status === 'sent' ? 'p-btn-primary p-btn-gold' : 'p-btn-line'} style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }}>{q.status === 'sent' ? 'Lire et valider' : 'Lire'}</Link>
+                  </div>
+                ))}
                 {data.invoices.map((f) => (
                   <div key={f.id} className="p-doc-row" style={{ cursor: f.hasPdf ? 'pointer' : 'default' }} onClick={() => f.hasPdf && openPdf(f.id)}>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -255,6 +194,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     <span className={`p-tag ${f.status === 'paid' ? 'ok' : f.status === 'overdue' ? 'crit' : 'gold'}`}>
                       {f.status === 'paid' ? 'Payée' : f.status === 'overdue' ? 'En retard' : 'À payer'}
                     </span>
+                    {f.status !== 'paid' && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={(e) => { e.stopPropagation(); setPay(f.id); }}>Payer</button>}
                   </div>
                 ))}
               </div>
@@ -290,6 +230,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
           </div>
         </div>
       </div>
+      {pay && <PayModal id={pay} onClose={() => { setPay(null); load(); }} />}
     </PortalShell>
   );
 }

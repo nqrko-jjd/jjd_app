@@ -1,5 +1,20 @@
 // Généré : gabarits de textes avec valeurs ({0}, {1}) — [anglais, portugais du Brésil]. {n:a|b} = a si la valeur est vide, b sinon (pluriels).
 export const TPL: Record<string, [string, string]> = {
+ "Bonjour {0} · votre chantier {1}": ["Hello {0} · your project {1}", "Olá {0} · sua obra {1}"],
+ "Écrire à {0}": ["Write to {0}", "Escrever para {0}"],
+ "{0} / {1} terminées": ["{0} / {1} done", "{0} / {1} concluídas"],
+ "Voir les {0} autres ›": ["View the other {0} ›", "Ver os outros {0} ›"],
+ "À payer avant le {0}": ["Due by {0}", "A pagar até {0}"],
+ "Échue depuis le {0}": ["Overdue since {0}", "Vencida desde {0}"],
+ "reçu le {0}": ["received {0}", "recebido em {0}"],
+ "Reçu le {0}": ["Received {0}", "Recebido em {0}"],
+ "Valable jusqu’au {0}": ["Valid until {0}", "Válido até {0}"],
+ "Accepté le {0}": ["Accepted on {0}", "Aceito em {0}"],
+ "Votre interlocuteur : {0}": ["Your contact: {0}", "Seu contato: {0}"],
+ "Devis {0}": ["Quote {0}", "Orçamento {0}"],
+ "Facture {0}": ["Invoice {0}", "Fatura {0}"],
+ "passage {0}": ["visit {0}", "visita {0}"],
+ "signalé le {0}": ["reported {0}", "relatado em {0}"],
  "{0} dossier{1} à retrouver facilement.": [
   "{0} file{1:|s} to find easily.",
   "{0} pasta{1:|s} para encontrar facilmente."

@@ -456,3 +456,167 @@
 .portal .p-btn-gold { color: #241c05; }
 
 .portal .p-lang { font: inherit; font-size: 12px; padding: 2px 4px; border: 1px solid var(--p-line, #ddd); border-radius: 6px; background: transparent; color: inherit; margin-right: 6px; }
+
+/* ================================================================ parcours client (accueil, devis, paiement) */
+@keyframes p-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes p-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes p-pulse { 0% { box-shadow: 0 0 0 0 rgba(197,163,93,.55); } 70% { box-shadow: 0 0 0 7px rgba(197,163,93,0); } 100% { box-shadow: 0 0 0 0 rgba(197,163,93,0); } }
+.p-rise { animation: p-rise .45s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.p-skel { border-radius: 14px; background: linear-gradient(90deg, #eef0ea 25%, #f6f7f2 50%, #eef0ea 75%); background-size: 200% 100%; animation: p-shim 1.2s infinite; }
+@keyframes p-shim { to { background-position: -200% 0; } }
+
+/* parcours en 5 étapes */
+.p-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.p-track li { display: grid; gap: 6px; font-size: 0.74rem; font-weight: 600; color: var(--p-ink-3); }
+.p-track li i { height: 6px; border-radius: 4px; background: var(--p-line); position: relative; overflow: hidden; display: block; }
+.p-track li i::after { content: ""; position: absolute; inset: 0; background: var(--p-green-600); transform: scaleX(0); transform-origin: left; }
+.p-track li.done i::after, .p-track li.cur i::after { animation: p-fill .55s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: calc(var(--i) * 110ms + .15s); }
+.p-track li.cur i::after { background: var(--p-gold); }
+.p-track li.done, .p-track li.cur { color: var(--p-ink); }
+.p-track li.cur span { font-weight: 800; }
+.p-track.compact { gap: 3px; width: 92px; }
+.p-track.compact li i { height: 5px; }
+.p-hero .p-track li { color: rgba(255,255,255,.55); }
+.p-hero .p-track li.done, .p-hero .p-track li.cur { color: #fff; }
+.p-hero .p-track li i { background: rgba(255,255,255,.18); }
+.p-hero .p-track li.done i::after { background: #fff; }
+
+/* anneau d'avancement */
+.p-ring { position: relative; flex: none; }
+.p-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.p-ring circle { fill: none; stroke-width: 10; }
+.p-ring .bg { stroke: rgba(255,255,255,.16); }
+.p-ring .v { stroke: var(--p-gold); stroke-linecap: round; transition: stroke-dashoffset 1.3s cubic-bezier(.2,.8,.2,1); }
+.p-ring .lbl { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.p-ring .lbl b { font-family: "Manrope", sans-serif; font-size: 1.75rem; line-height: 1; letter-spacing: -0.04em; }
+.p-ring .lbl b small { font-size: .55em; margin-left: 1px; }
+.p-ring .lbl span { font-size: .66rem; text-transform: uppercase; letter-spacing: .1em; opacity: .75; margin-top: 3px; }
+
+/* « Mon chantier » (particulier) */
+.p-proj { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.6rem 1.8rem; align-items: center; }
+.p-proj .head .eyebrow { margin-bottom: .35rem; }
+.p-proj .addr { color: rgba(255,255,255,.72); font-size: .88rem; margin-top: .25rem; }
+.p-proj .p-track { grid-column: 1 / -1; }
+.p-proj .facts { grid-column: 1 / -1; display: flex; gap: .6rem; flex-wrap: wrap; }
+.p-chip { display: inline-flex; align-items: center; gap: .45rem; padding: .5rem .8rem; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16); color: #fff; font-size: .82rem; font-weight: 600; }
+.p-chip b { font-weight: 800; }
+.p-chip.go { background: var(--p-gold); border-color: var(--p-gold); color: #241c05; }
+.p-chip.light { background: var(--p-green-soft); border-color: transparent; color: var(--p-green); }
+@media (max-width: 640px) { .p-proj { grid-template-columns: minmax(0, 1fr); justify-items: start; } .p-track span { font-size: .64rem; } }
+
+/* étapes du chantier */
+.p-phases { list-style: none; margin: 0; padding: 0; }
+.p-phases li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: .8rem; position: relative; padding-bottom: 1.05rem; animation: p-rise .4s ease both; animation-delay: calc(var(--i) * 60ms); }
+.p-phases li:last-child { padding-bottom: 0; }
+.p-phases li::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--p-line); }
+.p-phases li:last-child::before { display: none; }
+.p-phases li.done::before { background: var(--p-green-600); }
+.p-phases .pd { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--p-line); background: var(--p-surface); display: grid; place-items: center; color: #fff; z-index: 1; box-sizing: border-box; }
+.p-phases li.done .pd { background: var(--p-green-600); border-color: var(--p-green-600); }
+.p-phases li.current .pd { border: 6px solid var(--p-gold); animation: p-pulse 2s infinite; }
+.p-phases b { display: block; font-size: .92rem; }
+.p-phases .st { font-size: .76rem; color: var(--p-ink-3); }
+.p-phases li.current .st { color: var(--p-warn); font-weight: 700; }
+.p-phases .when { font-size: .78rem; color: var(--p-ink-3); white-space: nowrap; }
+
+/* À faire de votre côté */
+.p-todo { display: grid; }
+.p-todo .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: .9rem; align-items: center; padding: .95rem .2rem; border-bottom: 1px solid var(--p-line); animation: p-rise .45s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 70ms); }
+.p-todo .row:last-of-type { border-bottom: 0; }
+.p-todo .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--p-green-soft); color: var(--p-green); }
+.p-todo .gold .ic { background: var(--p-gold-soft); color: var(--p-warn); }
+.p-todo .blue .ic { background: #e6edf3; color: var(--p-blue); }
+.p-todo .late .ic { background: #f5e4e1; color: var(--p-crit); }
+.p-todo .tx { display: grid; gap: 2px; min-width: 0; }
+.p-todo .type { font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--p-ink-3); }
+.p-todo .gold .type { color: var(--p-warn); }
+.p-todo .late .type { color: var(--p-crit); }
+.p-todo .tx b { font-size: .95rem; line-height: 1.35; }
+.p-todo .sub { font-size: .8rem; color: var(--p-ink-2); }
+.p-todo .amt { font-family: "Manrope", sans-serif; font-size: 1rem; white-space: nowrap; }
+.p-todo .p-btn-primary { white-space: nowrap; }
+.p-todo button.p-more { background: none; border: 0; cursor: pointer; width: 100%; }
+@media (max-width: 700px) { .p-todo .row { grid-template-columns: 44px minmax(0, 1fr); } .p-todo .amt { grid-column: 2; } .p-todo .p-btn-primary { grid-column: 1 / -1; justify-content: center; } }
+.p-allgood { display: flex; gap: .9rem; align-items: center; padding: .4rem 0; }
+.p-allgood .ok { width: 42px; height: 42px; border-radius: 50%; background: var(--p-green-soft); color: var(--p-green); display: grid; place-items: center; flex: none; }
+.p-allgood b { display: block; }
+.p-allgood span { font-size: .85rem; color: var(--p-ink-2); }
+
+/* deux colonnes égales */
+.p-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem; align-items: start; }
+@media (max-width: 960px) { .p-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* lignes d'intervention avec parcours */
+.p-irow .track-cell { display: grid; gap: 4px; justify-items: end; }
+.p-irow .track-cell small { font-size: .72rem; color: var(--p-ink-2); font-weight: 700; }
+
+/* fenêtre modale */
+.p-modal-scrim { position: fixed; inset: 0; background: rgba(16,30,24,.42); z-index: 60; display: grid; place-items: center; padding: 16px; animation: p-rise .2s ease both; }
+.p-modal { position: relative; background: var(--p-surface); border-radius: 20px; padding: 1.6rem; width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: 0 30px 80px rgba(0,0,0,.25); animation: p-rise .3s cubic-bezier(.2,.8,.2,1) both; }
+.p-modal .x { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--p-line); background: var(--p-surface); cursor: pointer; display: grid; place-items: center; color: var(--p-ink-2); }
+.p-modal .eyebrow { font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--p-ink-3); }
+.p-modal h3 { font-family: "Manrope", sans-serif; font-size: 1.25rem; margin: .3rem 0 .4rem; }
+.p-modal textarea { width: 100%; box-sizing: border-box; min-height: 110px; border: 1px solid var(--p-line); border-radius: 12px; padding: .8rem; font: inherit; resize: vertical; margin: .8rem 0; }
+.p-modal .acts { display: flex; gap: .6rem; justify-content: flex-end; flex-wrap: wrap; }
+.p-pay .big { font-family: "Manrope", sans-serif; font-size: 2.2rem; font-weight: 800; letter-spacing: -0.04em; margin: .2rem 0; }
+.p-pay .grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.3rem; align-items: start; margin: 1.2rem 0 .8rem; }
+.p-pay figure { margin: 0; display: grid; gap: .5rem; justify-items: center; text-align: center; }
+.p-pay figure img { border: 1px solid var(--p-line); border-radius: 12px; padding: 6px; background: #fff; }
+.p-pay figcaption { font-size: .74rem; color: var(--p-ink-2); max-width: 180px; }
+.p-pay dl { margin: 0; display: grid; gap: .55rem; }
+.p-pay dt { font-size: .72rem; font-weight: 700; color: var(--p-ink-3); text-transform: uppercase; letter-spacing: .06em; }
+.p-pay dd { margin: 0; display: flex; align-items: center; gap: .5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.p-pay dd button { border: 1px solid var(--p-line); background: var(--p-surface); border-radius: 8px; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; color: var(--p-ink-2); flex: none; }
+@media (max-width: 560px) { .p-pay .grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* devis lisible */
+.p-qdoc { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.3rem; align-items: start; }
+@media (max-width: 1020px) { .p-qdoc { grid-template-columns: minmax(0, 1fr); } }
+.p-qhead { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.p-qhead h1 { font-size: 1.45rem; line-height: 1.25; max-width: 32ch; }
+.p-qmeta { display: flex; gap: .5rem 1.2rem; flex-wrap: wrap; color: var(--p-ink-2); font-size: .85rem; margin-top: .5rem; }
+.p-qintro { margin: 1.1rem 0 0; color: var(--p-ink-2); font-size: .92rem; line-height: 1.6; max-width: 70ch; }
+.p-qlines { width: 100%; border-collapse: collapse; margin-top: 1.2rem; font-size: .9rem; }
+.p-qlines th { text-align: left; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--p-ink-3); font-weight: 800; padding: .5rem .4rem; border-bottom: 1px solid var(--p-line); }
+.p-qlines td { padding: .8rem .4rem; border-bottom: 1px solid var(--p-line); vertical-align: top; }
+.p-qlines .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.p-qlines tr.sec td { padding-top: 1.2rem; font-family: "Manrope", sans-serif; font-weight: 800; font-size: .95rem; border-bottom: 2px solid var(--p-green-soft); }
+.p-qlines tr.opt td { color: var(--p-ink-2); }
+.p-qlines .desc { display: block; font-size: .8rem; color: var(--p-ink-2); margin-top: 2px; }
+.p-qlines tbody tr { animation: p-rise .35s ease both; animation-delay: calc(var(--i, 0) * 35ms); }
+@media (max-width: 640px) { .p-qlines .hide-sm { display: none; } }
+.p-qtot { display: grid; gap: .45rem; margin-top: 1rem; margin-left: auto; width: min(320px, 100%); font-variant-numeric: tabular-nums; }
+.p-qtot div { display: flex; justify-content: space-between; font-size: .9rem; color: var(--p-ink-2); }
+.p-qtot .all { font-family: "Manrope", sans-serif; font-size: 1.2rem; font-weight: 800; color: var(--p-ink); border-top: 2px solid var(--p-ink); padding-top: .55rem; }
+.p-qterms { margin-top: 1.3rem; padding: 1rem 1.1rem; border-radius: 12px; background: var(--p-bg); font-size: .85rem; color: var(--p-ink-2); white-space: pre-line; line-height: 1.6; }
+.p-decide { position: sticky; top: 16px; display: grid; gap: .9rem; }
+.p-decide .total { font-family: "Manrope", sans-serif; font-size: 1.9rem; font-weight: 800; letter-spacing: -0.04em; }
+.p-decide .total small { font-size: .45em; font-weight: 700; color: var(--p-ink-3); letter-spacing: 0; margin-left: 4px; }
+.p-decide label.agree { display: flex; gap: .6rem; align-items: flex-start; font-size: .85rem; color: var(--p-ink-2); cursor: pointer; line-height: 1.45; }
+.p-decide label.agree input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--p-green); flex: none; }
+.p-decide .p-btn-primary, .p-decide .p-btn-line { justify-content: center; width: 100%; box-sizing: border-box; }
+.p-decide .p-btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+.p-decide .linkish { background: none; border: 0; color: var(--p-ink-2); font-weight: 600; font-size: .82rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; }
+.p-decided { display: grid; gap: .8rem; justify-items: start; }
+.p-decided .okmark { width: 56px; height: 56px; }
+.p-decided .okmark circle, .p-decided .okmark path { fill: none; stroke: var(--p-green-600); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.p-decided .okmark path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: p-draw .6s .2s ease forwards; }
+@keyframes p-draw { to { stroke-dashoffset: 0; } }
+.p-mob-decide { display: none; }
+@media (max-width: 1020px) {
+  .p-decide { position: static; }
+  .p-mob-decide { display: flex; position: sticky; bottom: 0; z-index: 20; gap: .6rem; padding: .8rem 1.1rem calc(.8rem + env(safe-area-inset-bottom, 0px)); margin: 0 -1.1rem -3rem; background: rgba(255,255,255,.96); border-top: 1px solid var(--p-line); backdrop-filter: blur(8px); align-items: center; }
+  .p-mob-decide b { font-family: "Manrope", sans-serif; font-size: 1.1rem; margin-right: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-rise, .p-todo .row, .p-phases li, .p-qlines tbody tr, .p-modal, .p-modal-scrim { animation: none !important; }
+  .p-track li i::after { animation: none !important; transform: none; }
+  .p-track li:not(.done):not(.cur) i::after { transform: scaleX(0); }
+  .p-ring .v { transition: none; }
+  .p-phases li.current .pd { animation: none; }
+}
+/* colonne étroite (décision du devis) : seule l'étape actuelle porte son nom, sous la barre */
+.p-decide .p-track li span { visibility: hidden; white-space: nowrap; }
+.p-decide .p-track li.cur span { visibility: visible; }
+.p-decide .p-track li.cur:nth-child(n+4) span { justify-self: end; }

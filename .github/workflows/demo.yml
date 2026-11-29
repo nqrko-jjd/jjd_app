@@ -54,7 +54,11 @@ jobs:
               # nginx partagé (pile Bricoloc) : on teste d'abord la nouvelle config dans un conteneur jetable avec les mêmes montages.
               NG=$(docker ps --filter label=com.docker.compose.service=nginx --format '{{.Names}}' | while read n; do docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$n" | grep -q 'new.jjd-consult.be.conf' && echo "$n"; done | head -1)
               test -n "$NG" || { echo "nginx partagé introuvable"; exit 1; }
-              docker run --rm --volumes-from "$NG" --network "container:$NG" "$(docker inspect -f '{{.Config.Image}}' "$NG")" nginx -t
+              # Le conteneur de test a besoin des mêmes variables (DOMAIN) que le vrai, sinon la config Bricoloc ne se génère pas.
+              NGENV=$(mktemp)
+              docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NG" | grep . > "$NGENV"
+              docker run --rm --env-file "$NGENV" --volumes-from "$NG" --network "container:$NG" "$(docker inspect -f '{{.Config.Image}}' "$NG")" nginx -t
+              rm -f "$NGENV"
               docker restart "$NG"
               sleep 3
               BRICO=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$NG")

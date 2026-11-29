@@ -46,9 +46,13 @@ jobs:
               } > .env.demo
             fi
             export DEMO_PASSWORD
-            docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+            DC="docker compose -f docker-compose.demo.yml --env-file .env.demo"
+            $DC up -d --build
             if [ "$RESET" = "true" ]; then
-              docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T api npx tsx scripts/seed-sales-demo.ts --reset
+              # API arrêtée pendant la recréation : son démarrage lance aussi le remplissage, les deux se marcheraient dessus.
+              $DC stop api
+              $DC run --rm -T api npx tsx scripts/seed-sales-demo.ts --reset
+              $DC up -d api
             fi
             if [ "$HTTPS" = "true" ]; then
               # nginx partagé (pile Bricoloc) : on teste d'abord la nouvelle config dans un conteneur jetable avec les mêmes montages.

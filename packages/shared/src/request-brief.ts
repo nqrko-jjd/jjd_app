@@ -11,6 +11,8 @@ export const requestBriefInput = z.object({
   relatedWorksiteId: z.string().nullish(),
   goals: z.array(z.enum(['stop_damage','find_cause','repair','quote','report','moisture','photos'])).max(7).default([]),
   clientReference: z.string().max(160).default(''),
+  /** Immeuble pas encore connu de JJD : le bureau le vérifie puis le crée. */
+  newBuilding: z.object({ name: z.string().trim().max(200).default(''), address: z.string().trim().min(3).max(300) }).nullish(),
   attachments: z.array(z.object({ url: z.string().max(3000), name: z.string().max(255), mime: z.literal('application/pdf'), token: z.string().max(4000).optional() })).max(8).default([]),
 });
 export type RequestBrief = z.infer<typeof requestBriefInput>;

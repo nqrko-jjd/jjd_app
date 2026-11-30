@@ -25,7 +25,9 @@ const URGENCIES: { key: Urgency; label: string; hint: string }[] = [
 interface Building { id: string; name: string; address: string }
 interface RequestContext { units: { label: string }[]; contacts: { id: string; name: string; phone: string; email: string }[]; worksites: { id: string; ref: string; title: string }[] }
 interface Photo { url: string; thumbUrl: string | null }
-type FieldKey = 'buildingId' | 'problemType' | 'title';
+type FieldKey = 'buildingId' | 'newAddress' | 'problemType' | 'title';
+/** Valeur du sélecteur pour un immeuble que JJD ne connaît pas encore. */
+const NEW_BUILDING = '__new__';
 /** Un champ obligatoire manquant : le champ + l'étape où le corriger (nommés dans le bandeau). */
 interface Blocker { field: FieldKey; label: string; step: number }
 
@@ -42,6 +44,8 @@ function DemandeInner() {
   const router = useRouter();
   const sp = useSearchParams();
   const [buildings, setBuildings] = useState<Building[]>([]);
+  const [buildingsLoaded, setBuildingsLoaded] = useState(false);
+  const [newBuilding, setNewBuilding] = useState({ name: '', address: '' });
   const [step, setStep] = useState(1);
   const [f, setF] = useState({
     buildingId: sp.get('building') ?? '',
@@ -70,14 +74,14 @@ function DemandeInner() {
     if (!me) return;
     let live = true;
     portalApi<{ buildings: Building[] }>('/buildings').then(r => {
-      if (!live) return; setBuildings(r.buildings); setBuildingError('');
+      if (!live) return; setBuildings(r.buildings); setBuildingsLoaded(true); setBuildingError('');
       if (r.buildings.length === 1) setF(prev => ({ ...prev, buildingId: prev.buildingId || r.buildings[0].id }));
     }).catch(() => { if (live) setBuildingError('Impossible de charger vos immeubles. Rechargez la page pour réessayer.'); });
     return () => { live = false; };
   }, [me]);
   useEffect(() => {
     let live = true; setContext({ units: [], contacts: [], worksites: [] });
-    if (!f.buildingId) { setContextLoading(false); return; }
+    if (!f.buildingId || f.buildingId === NEW_BUILDING) { setContextLoading(false); return; }
     setContextLoading(true);
     portalApi<RequestContext>(`/requests/context?buildingId=${encodeURIComponent(f.buildingId)}`).then(r => { if (live) setContext(r); }).catch(() => { if (live) setFailure('Préremplissage indisponible. Vous pouvez décrire les lieux et renseigner les contacts manuellement.'); }).finally(() => { if (live) setContextLoading(false); });
     return () => { live = false; };
@@ -105,11 +109,19 @@ function DemandeInner() {
 
   const selectedBuilding = buildings.find((b) => b.id === f.buildingId) ?? null;
   const needsBuilding = !!(me.isSyndic || me.isPromoter || buildings.length);
+  // Premier immeuble (aucun encore enregistré) ou immeuble absent de la liste : on demande son adresse.
+  const noBuilding = buildingsLoaded && buildings.length === 0;
+  const isNewBuilding = f.buildingId === NEW_BUILDING || noBuilding;
+  const newAddress = newBuilding.address.trim();
+  const requestBrief: RequestBrief = { ...brief, newBuilding: isNewBuilding && newAddress.length >= 3 ? { name: newBuilding.name.trim(), address: newAddress } : null };
 
   /** Champs obligatoires manquants pour les étapes jusqu'à `upTo` (dans l'ordre du parcours). */
   function missing(upTo: number): Blocker[] {
     const out: Blocker[] = [];
-    if (upTo >= 1 && needsBuilding && !buildings.some(b => b.id === f.buildingId)) out.push({ field: 'buildingId', label: 'Immeuble concerné', step: 1 });
+    if (upTo >= 1 && needsBuilding) {
+      if (isNewBuilding) { if (newAddress.length < 3) out.push({ field: 'newAddress', label: 'Adresse de l’immeuble', step: 1 }); }
+      else if (!buildings.some(b => b.id === f.buildingId)) out.push({ field: 'buildingId', label: 'Immeuble concerné', step: 1 });
+    }
     if (upTo >= 2 && f.problemType === '') out.push({ field: 'problemType', label: 'Type de problème', step: 2 });
     if (upTo >= 2 && f.title.trim().length < 3) out.push({ field: 'title', label: 'Objet de la demande (3 caractères minimum)', step: 2 });
     return out;
@@ -163,9 +175,9 @@ function DemandeInner() {
         method: 'POST',
         body: {
           requestKey,
-          requestBrief: brief,
+          requestBrief,
           title: f.title.trim(),
-          buildingId: f.buildingId || null,
+          buildingId: isNewBuilding ? null : f.buildingId || null,
           unitLabel: brief.units.length ? brief.units.map(u => u.label).join(', ') : f.unitLabel.trim() || null,
           details: f.details.trim() || null,
           urgency: f.urgency,
@@ -237,19 +249,33 @@ function DemandeInner() {
 
             {step === 1 && (
               <>
-                {needsBuilding ? (
+                {needsBuilding && !noBuilding && (
                   <div className="p-field">
                     <label htmlFor="dem-building">Immeuble concerné *</label>
                     <select id="dem-building" className={`p-select${fieldErr('buildingId') ? ' error' : ''}`} value={f.buildingId} onChange={(e) => changeBuilding(e.target.value)}>
                       <option value="">Choisir un immeuble…</option>
                       {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      <option value={NEW_BUILDING}>+ Nouvel immeuble (pas dans la liste)</option>
                     </select>
                     {(brief.units.length > 0 || brief.contacts.length > 0) && <p className="p-note">Changer d’immeuble réinitialise les appartements et les personnes sélectionnées.</p>}
                     {fieldErr('buildingId') && <span className="p-field-error">Choisissez l’immeuble concerné pour continuer.</span>}
                     {selectedBuilding?.address && <p className="p-note" style={{ marginTop: '0.2rem' }}>📍 {selectedBuilding.address}</p>}
                   </div>
-                ) : (
-                  <p className="p-note">Cette demande concerne : <strong>{me.scopeLabel ?? me.label}</strong></p>
+                )}
+                {!needsBuilding && !noBuilding && <p className="p-note">Cette demande concerne : <strong>{me.scopeLabel ?? me.label}</strong></p>}
+                {isNewBuilding && (
+                  <>
+                    <div className="p-field">
+                      <label htmlFor="dem-new-address">{needsBuilding ? 'Adresse de l’immeuble *' : 'Adresse des travaux (facultative)'}</label>
+                      <input id="dem-new-address" className={`p-input${fieldErr('newAddress') ? ' error' : ''}`} autoComplete="street-address" maxLength={300} value={newBuilding.address} onChange={(e) => { setNewBuilding({ ...newBuilding, address: e.target.value }); setBlocked(null); }} placeholder="Rue, numéro, code postal, commune" />
+                      {fieldErr('newAddress') && <span className="p-field-error">Indiquez l’adresse de l’immeuble pour continuer.</span>}
+                      <p className="p-note" style={{ marginTop: '0.2rem' }}>JJD vérifie et enregistre l’adresse à la réception de votre demande.</p>
+                    </div>
+                    <div className="p-field">
+                      <label htmlFor="dem-new-name">Nom de l’immeuble (facultatif)</label>
+                      <input id="dem-new-name" className="p-input" maxLength={200} value={newBuilding.name} onChange={(e) => setNewBuilding({ ...newBuilding, name: e.target.value })} placeholder="ex. Résidence Les Tilleuls" />
+                    </div>
+                  </>
                 )}
                 <div className="p-request-section-head"><h2>Appartements ou zones concernés</h2><button className="p-btn-line" type="button" onClick={() => patchBrief({ units: [...brief.units, { label: '', purpose: 'affected' }] })}><Plus size={16}/> Ajouter une zone</button></div>
                 <p className="p-note">Un même problème peut concerner plusieurs logements. L’origine signalée sera vérifiée sur place.</p>
@@ -369,7 +395,7 @@ function DemandeInner() {
                   <div className="p-recap-row"><span className="k">Accès</span><span className="v">{f.accessNotes || '—'}</span>{edit(3)}</div>
                   <div className="p-recap-row"><span className="k">Préférence de passage</span><span className="v">{f.visitPreference || '—'}</span>{edit(3)}</div>
                 </div>
-                <RequestBriefCard brief={brief}/>
+                <RequestBriefCard brief={requestBrief}/>
                 <p className="p-notice">JJD vérifie la demande, les personnes à joindre et les modalités d’intervention avant de planifier. Vous retrouvez votre demande dans « Interventions ». Les responsabilités et le destinataire de facturation restent à confirmer.</p>
               </>
             )}

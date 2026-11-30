@@ -958,8 +958,16 @@ portalRouter.get('/requests/context', requirePortal, asyncHandler(async (req, re
 portalRouter.get('/requests', requirePortal, asyncHandler(async (req, res) => {
   const u = req.portalUser!;
   const buildings = await prisma.contact.findMany({ where: buildingScope(u), select: { id: true } });
-  const rows = await prisma.crmOpportunity.findMany({ where: { source: 'portail', OR: [{ acpId: { in: buildings.map(b => b.id) } }, ...(u.contactId ? [{ contactId: u.contactId }] : [])] }, orderBy: { createdAt: 'desc' }, take: 200, include: { acp: { select: { name: true } }, worksite: { select: { id: true, status: true } } } });
-  res.json({ items: rows.filter(r => (u.syndicId || u.promoterId) || (r.requestBrief as { requesterId?: string } | null)?.requesterId === u.id).map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? null, createdAt: r.createdAt, unit: r.unitLabel, worksiteId: r.worksite?.id ?? null, stage: r.worksite ? Math.max(2, clientStage(r.worksite.status)) : r.stage === 'new' ? 0 : r.stage === 'lost' ? -1 : 1, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
+  const rows = await prisma.crmOpportunity.findMany({ where: { source: 'portail', OR: [{ acpId: { in: buildings.map(b => b.id) } }, { acpId: null }, ...(u.contactId ? [{ contactId: u.contactId }] : [])] }, orderBy: { createdAt: 'desc' }, take: 500, include: { acp: { select: { name: true } }, worksite: { select: { id: true, status: true } } } });
+  // Une demande sans immeuble connu n'est montrée qu'à son auteur (ou au contact auquel elle est liée).
+  const known = new Set(buildings.map(b => b.id));
+  const brief = (r: (typeof rows)[number]) => r.requestBrief as { requesterId?: string; newBuilding?: { name?: string; address: string } | null } | null;
+  const visible = rows.filter(r => {
+    if (brief(r)?.requesterId === u.id) return true;
+    const linked = (!!r.acpId && known.has(r.acpId)) || (!!u.contactId && r.contactId === u.contactId);
+    return linked && !!(u.syndicId || u.promoterId);
+  });
+  res.json({ items: visible.map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? (brief(r)?.newBuilding?.name || brief(r)?.newBuilding?.address || null), createdAt: r.createdAt, unit: r.unitLabel, worksiteId: r.worksite?.id ?? null, stage: r.worksite ? Math.max(2, clientStage(r.worksite.status)) : r.stage === 'new' ? 0 : r.stage === 'lost' ? -1 : 1, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
 }));
 
 portalRouter.post('/requests/attachments', requirePortal, upload.single('file'), asyncHandler(async (req, res) => {
@@ -1006,6 +1014,8 @@ portalRouter.post(
       visitPreference: z.string().trim().nullish(),
       photos: z.array(z.object({ url: z.string(), thumbUrl: z.string().nullish() })).default([]),
     }).parse(req.body);
+    // Un immeuble existant et un « nouvel immeuble » s'excluent.
+    if (input.buildingId && input.requestBrief) input.requestBrief.newBuilding = null;
     // Scope checks apply to every submitted ID, not only to the UI picker.
     if (input.buildingId && !await prisma.contact.findFirst({ where: { AND: [buildingScope(u), { id: input.buildingId }] } })) throw new HttpError(403, 'Immeuble non accessible.');
     if (input.requestBrief?.relatedWorksiteId && !await prisma.worksite.findFirst({ where: { AND: [worksiteScope(u), { id: input.requestBrief.relatedWorksiteId, acpId: input.buildingId ?? null }] } })) throw new HttpError(403, 'Dossier non accessible pour cet immeuble.');
@@ -1062,6 +1072,7 @@ portalRouter.post(
         '',
         input.title,
         input.problemType ? `Type : ${INTERVENTION_PROBLEM_TYPE_LABEL[input.problemType]}` : null,
+        input.requestBrief?.newBuilding ? `NOUVEL IMMEUBLE à enregistrer : ${[input.requestBrief.newBuilding.name, input.requestBrief.newBuilding.address].filter(Boolean).join(' — ')}` : null,
         input.unitLabel ? `Lot / zone : ${input.unitLabel}` : null,
         input.details ?? null,
         input.onSiteContactName ? `Contact sur place : ${input.onSiteContactName}${input.onSiteContactPhone ? ` (${input.onSiteContactPhone})` : ''}` : null,

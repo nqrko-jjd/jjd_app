@@ -1,6 +1,6 @@
 'use client';
-import { tr } from '@/lib/ui-language';
-import { useState } from 'react';
+import { tr, dateLocale } from '@/lib/ui-language';
+import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { ABSENCE_KINDS, ABSENCE_KIND_LABEL } from '@jjd/shared';
 import type { PlanAbsence, PlanPerson } from './planningTypes';
@@ -30,6 +30,15 @@ export function PlanningAbsenceModal({
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // où la personne est prévue pendant ces jours : elle en sera retirée à l'enregistrement
+  const [clashes, setClashes] = useState<{ eventId: string; day: string; startAt: string; ref: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!f.personId || !f.startsOn || !f.endsOn || f.endsOn < f.startsOn) { setClashes([]); return; }
+    let live = true;
+    api<{ items: typeof clashes }>(`/api/absences/clashes?personId=${encodeURIComponent(f.personId)}&startsOn=${f.startsOn}&endsOn=${f.endsOn}`)
+      .then((r) => { if (live) setClashes(r.items); }).catch(() => { if (live) setClashes([]); });
+    return () => { live = false; };
+  }, [f.personId, f.startsOn, f.endsOn]);
 
   async function submit() {
     if (!f.personId || !f.startsOn || !f.endsOn) { setError('Personne et période requises.'); return; }
@@ -69,6 +78,13 @@ export function PlanningAbsenceModal({
           </div>
           <div className="field"><label>Du</label><input className="input" type="date" value={f.startsOn} onChange={(e) => { const v = e.target.value; setF({ ...f, startsOn: v, endsOn: !f.endsOn || f.endsOn < v ? v : f.endsOn }); }} /></div>
           <div className="field"><label>Au</label><input className="input" type="date" min={f.startsOn || undefined} value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} /></div>
+          {clashes.length > 0 && (
+            <div className="plan-form-warn" style={{ gridColumn: '1 / -1' }} role="status">
+              <b>Déjà prévu au planning pendant cette absence</b>
+              <span>À l’enregistrement, la personne est retirée de ces affectations (et du rôle de conducteur ou de chef d’équipe) :</span>
+              <ul>{clashes.map((c) => <li key={c.eventId}>{new Date(c.startAt).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })} · {c.ref} {c.title}</li>)}</ul>
+            </div>
+          )}
           <div className="field full"><label>{tr("Note (facultatif)")}</label><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
         </div>
         <div className="modal-foot">

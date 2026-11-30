@@ -1,12 +1,14 @@
 'use client';
 import { tr, dateLocale } from '@/lib/ui-language';
 import { Truck, Users, Plus, AlertTriangle } from 'lucide-react';
-import type { PlanningEv } from './planningTypes';
+import type { PlanningEv, PlanAbsence } from './planningTypes';
 import { vehicleLabel } from '@/lib/vehicle';
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-export function PlanningAgenda({days, events, onOpen, onNew, onMove}: {
+const absKey = (iso: string) => { const d = new Date(iso); return dayKey(d); };
+export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) => k, onOpenAbsence, onOpen, onNew, onMove}: {
   days: Date[]; events: PlanningEv[]; onOpen: (event: PlanningEv) => void;
   onNew: (date: string) => void; onMove: (event: PlanningEv, date: string) => void;
+  absences?: PlanAbsence[]; absenceLabel?: (kind: string) => string; onOpenAbsence?: (a: PlanAbsence) => void;
 }) {
   return <section className="agenda-week" aria-label="Agenda des affectations">
     {days.map(day => {
@@ -14,6 +16,11 @@ export function PlanningAgenda({days, events, onOpen, onNew, onMove}: {
       const entries=events.filter(e => new Date(e.startAt)<new Date(day.getFullYear(),day.getMonth(),day.getDate()+1) && new Date(e.endAt)>day).sort((a,b)=>a.startAt.localeCompare(b.startAt));
       return <section key={key} className={`agenda-day ${key===dayKey(new Date())?'is-today':''}`} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const ev=events.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(ev)onMove(ev,key);}}>
         <header><span>{day.toLocaleDateString(dateLocale(),{weekday:'short'})}</span><strong>{day.getDate()}</strong><small>{entries.length} affectation{entries.length!==1?'s':''}</small></header>
+        {/* congés / formations du jour : en tête de colonne, avant les chantiers */}
+        {absences.filter(a => key >= absKey(a.startsOn) && key <= absKey(a.endsOn)).map(a =>
+          <button key={`abs-${a.id}`} type="button" className="agenda-absence" onClick={()=>onOpenAbsence?.(a)} title={a.note ?? undefined}>
+            {absenceLabel(a.kind)} · <b>{a.person?.displayName || a.person?.firstName || ''}</b>
+          </button>)}
         {entries.map(event => {
           const seats=event.vehicles.reduce((n,v)=>n+(v.vehicle.seats??0),0);
           const unknownSeats=event.vehicles.some(v=>v.vehicle.seats===null);

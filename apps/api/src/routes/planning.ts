@@ -917,6 +917,54 @@ consumablesRouter.post(
 
 export const absencesRouter = Router();
 
+/**
+ * Créneaux où la personne est prévue (équipe, chef d'équipe ou conducteur) pendant une absence.
+ * Seulement à partir d'aujourd'hui : on ne réécrit pas les journées passées (pointages, décomptes).
+ */
+async function planningClashes(personId: string, startsOn: Date, endsOn: Date) {
+  const from = startsOn.toISOString().slice(0, 10);
+  const to = endsOn.toISOString().slice(0, 10);
+  const today = brusselsDay(new Date());
+  const lo = from > today ? from : today;
+  if (lo > to) return [];
+  const evs = await prisma.planningEvent.findMany({
+    where: {
+      startAt: { gte: new Date(new Date(`${lo}T00:00:00Z`).getTime() - 86400000), lt: new Date(new Date(`${to}T00:00:00Z`).getTime() + 2 * 86400000) },
+      OR: [{ assignments: { some: { personId } } }, { leadPersonId: personId }, { driverPersonId: personId }, { vehicles: { some: { driverPersonId: personId } } }],
+    },
+    select: { id: true, startAt: true, title: true, worksite: { select: { ref: true, title: true } } },
+    orderBy: { startAt: 'asc' },
+  });
+  return evs
+    .filter((e) => { const d = brusselsDay(e.startAt); return d >= lo && d <= to; })
+    .map((e) => ({ eventId: e.id, day: brusselsDay(e.startAt), startAt: e.startAt, ref: e.worksite.ref, title: e.title || e.worksite.title }));
+}
+
+/** Met la personne en congé pour de vrai : elle quitte les créneaux de ces jours-là (équipe, chef, conducteur), Google Agenda suit. */
+async function releaseFromPlanning(personId: string, startsOn: Date, endsOn: Date) {
+  const clashes = await planningClashes(personId, startsOn, endsOn);
+  for (const c of clashes) {
+    await prisma.$transaction([
+      prisma.eventAssignment.deleteMany({ where: { eventId: c.eventId, personId } }),
+      prisma.eventVehicle.updateMany({ where: { eventId: c.eventId, driverPersonId: personId }, data: { driverPersonId: null } }),
+      prisma.planningEvent.updateMany({ where: { id: c.eventId, leadPersonId: personId }, data: { leadPersonId: null } }),
+      prisma.planningEvent.updateMany({ where: { id: c.eventId, driverPersonId: personId }, data: { driverPersonId: null } }),
+    ]);
+    await syncToGoogle(c.eventId).catch(() => {});
+  }
+  return clashes;
+}
+
+/** Aperçu avant d'enregistrer : où la personne est prévue pendant l'absence (et sera retirée). */
+absencesRouter.get(
+  '/clashes',
+  requireAuth(...STAFF),
+  asyncHandler(async (req, res) => {
+    const q = z.object({ personId: z.string().min(1), startsOn: z.coerce.date(), endsOn: z.coerce.date() }).parse(req.query);
+    res.json({ items: q.endsOn < q.startsOn ? [] : await planningClashes(q.personId, q.startsOn, q.endsOn) });
+  }),
+);
+
 /** Envoie (ou met à jour) l'absence dans Google Agenda : journée entière, grise, « Congé Prénom ». Sans effet si la synchro est coupée. */
 async function syncAbsenceToGoogle(id: string): Promise<boolean> {
   if (!gcalEnabled()) return false;
@@ -971,8 +1019,9 @@ absencesRouter.post(
     const absence = await prisma.absence.create({
       data: { personId: d.personId, kind: d.kind, startsOn: d.startsOn, endsOn: d.endsOn, note: d.note ?? null },
     });
+    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.endsOn);
     await syncAbsenceToGoogle(absence.id).catch(() => {});
-    res.status(201).json({ absence });
+    res.status(201).json({ absence, released });
   }),
 );
 
@@ -992,8 +1041,9 @@ absencesRouter.patch(
         note: d.note,
       },
     });
+    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.endsOn);
     await syncAbsenceToGoogle(absence.id).catch(() => {});
-    res.json({ absence });
+    res.json({ absence, released });
   }),
 );
 

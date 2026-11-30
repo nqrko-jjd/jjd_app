@@ -546,7 +546,7 @@ export default function PlanningPage() {
           onLoadPrev={() => { setListStart((d) => addDays(d, -14)); setListSpan((n) => n + 14); }}
         />
       ) : view === 'agenda' ? (
-        <PlanningAgenda days={weekDays} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
+        <PlanningAgenda days={weekDays} absences={absences} absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k} onOpenAbsence={(a) => setAbsenceModal({ existing: a })} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
       ) : view === 'month' ? (
         <section className="plan-board plan-month-board">
           <div className="plan-month-weekdays">

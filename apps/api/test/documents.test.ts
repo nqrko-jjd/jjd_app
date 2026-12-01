@@ -442,6 +442,9 @@ test('remplacer le PDF d’origine d’un document importé', async () => {
   const after = await prisma.document.findUnique({ where: { id: dep.id } });
   assert.notEqual(after!.originalPdf, 'ancien.pdf');
   assert.match(after!.originalPdf!, /\.pdf$/);
+  const removed = await fetch(`${base}/api/documents/${dep.id}/original.pdf`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+  assert.equal(removed.status, 200);
+  assert.equal((await prisma.document.findUnique({ where: { id: dep.id } }))!.originalPdf, null);
   const bad = new FormData();
   bad.append('file', new Blob(['x'], { type: 'text/plain' }), 'x.txt');
   assert.equal((await fetch(`${base}/api/documents/${dep.id}/original.pdf`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: bad })).status, 422);

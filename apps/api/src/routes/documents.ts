@@ -408,6 +408,21 @@ documentsRouter.post(
   }),
 );
 
+/** Retire le PDF joint : le document utilise alors le PDF créé par JJD. Le fichier reste sur disque. */
+documentsRouter.delete(
+  '/:id/original.pdf',
+  requireAuth(...OFFICE),
+  asyncHandler(async (req, res) => {
+    const doc = await prisma.document.findUnique({ where: { id: req.params.id }, select: { id: true, number: true, originalPdf: true } });
+    if (!doc?.originalPdf) throw new HttpError(404, 'Pas de PDF joint pour ce document');
+    await prisma.document.update({ where: { id: doc.id }, data: { originalPdf: null } });
+    await prisma.auditLog.create({
+      data: { actorId: req.user!.id, action: 'remove_original_pdf', entity: 'document', entityId: doc.id, meta: { number: doc.number, previous: doc.originalPdf } },
+    });
+    res.json({ ok: true });
+  }),
+);
+
 /** PDF du document (généré à la volée pour les documents JJD natifs). Authentifié, streamé inline. */
 documentsRouter.get(
   '/:id/pdf',

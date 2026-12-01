@@ -4,7 +4,7 @@ import { SkeletonRows } from '@/components/States';
 import { use, useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { api, apiDownload } from '@/lib/api';
+import { api, apiDownload, apiUpload } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useAuth } from '@/lib/auth';
 import { formatEur, formatDateBE } from '@/lib/ui';
@@ -213,6 +213,35 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
   const creditedTtc = doc ? Math.round(doc.children.filter((c) => c.kind === 'credit_note' && c.lockedAt).reduce((s, c) => s + Math.abs(c.totalTtc ?? 0), 0) * 100) / 100 : 0;
   const creditRemaining = doc ? Math.round((Math.abs(doc.totalTtc) - creditedTtc) * 100) / 100 : 0;
 
+  /** Remplace (fichier choisi) ou retire (sans fichier) le PDF joint au document. */
+  async function changeJoinedPdf(file?: File) {
+    if (file && file.type !== 'application/pdf') { setMsg('Choisissez un fichier PDF.'); return; }
+    const question = file
+      ? `Utiliser « ${file.name} » comme PDF de ce document ?`
+      : 'Retirer le PDF joint et utiliser celui créé par JJD à partir des lignes du document ? Vérifiez l’aperçu avant : un document importé peut ne pas avoir le détail des lignes. Le PDF ne sera plus proposé dans l’espace client.';
+    if (!window.confirm(question)) return;
+    setBusy('pdf');
+    try {
+      if (file) { const form = new FormData(); form.append('file', file); await apiUpload(`/api/documents/${id}/original.pdf`, form); }
+      else await api(`/api/documents/${id}/original.pdf`, { method: 'DELETE' });
+      await reload();
+      setMsg(file ? 'Le PDF du document a été remplacé.' : 'PDF joint retiré : « Télécharger le PDF » donne maintenant celui créé par JJD.');
+      moreActions.current?.removeAttribute('open');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function pickPdf() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf';
+    input.onchange = () => { const file = input.files?.[0]; if (file) void changeJoinedPdf(file); };
+    input.click();
+  }
+
   async function act(path: string, body?: unknown, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusy(path);
@@ -304,7 +333,7 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
       {imported && (
         <div className="card card-pad muted" style={{ marginBottom: '1rem', fontSize: '0.85rem', borderLeft: '3px solid var(--warn)' }}>
           Document importé de TrustUp (le détail des lignes n’a pas été repris à l’import — la liste ci-dessous est
-          donc vide au départ). Le PDF d’origine reste dans TrustUp. Modifiable comme les autres pendant la phase de
+          donc vide au départ). Pour changer son PDF : Actions → PDF et impression. Modifiable comme les autres pendant la phase de
           test.
         </div>
       )}
@@ -363,7 +392,9 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
               </div>
               <div className="doc-action-group"><h3>PDF et impression</h3>
                 <button onClick={async () => { try { await apiDownload(`/api/documents/${id}/pdf`); } catch (e) { setMsg((e as Error).message); } }}>Télécharger le PDF</button>
-                {doc.originalPdf && <button onClick={async () => { try { await apiDownload(`/api/documents/${id}/original.pdf`); } catch (e) { setMsg((e as Error).message); } }}>PDF d’origine (TrustUp)</button>}
+                {doc.originalPdf && <button onClick={async () => { try { await apiDownload(`/api/documents/${id}/original.pdf`); } catch (e) { setMsg((e as Error).message); } }}>Voir le PDF joint (TrustUp ou remplacé)</button>}
+                {(doc.originalPdf || imported) && <button disabled={!!busy} onClick={pickPdf}>{doc.originalPdf ? 'Remplacer le PDF…' : 'Joindre un PDF…'}</button>}
+                {doc.originalPdf && <button disabled={!!busy} onClick={() => void changeJoinedPdf()}>Utiliser le PDF créé par JJD</button>}
               </div>
               {!locked && <div className="doc-action-group"><button className="danger" disabled={!!busy} onClick={del}>Supprimer ce brouillon</button></div>}
             </div></details></div>

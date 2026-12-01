@@ -2,6 +2,7 @@
 import { tr } from '@/lib/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import { api, apiUpload } from '@/lib/api';
+import { importWhatsappZip } from '@/lib/whatsapp-zip';
 import { useApi } from '@/lib/use-api';
 import { useAuth } from '@/lib/auth';
 import { Avatar } from '@/lib/ui';
@@ -105,11 +106,6 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
   async function importWhatsapp(files: FileList | null) {
     const zip = files?.[0];
     if (!zip) return;
-    if (zip.size > 500 * 1024 * 1024) {
-      setImportMsg('ZIP trop volumineux : 500 Mo maximum.');
-      if (zipRef.current) zipRef.current.value = '';
-      return;
-    }
     if (!confirm('Importer cet export WhatsApp ? Les messages iront dans le chat, les photos/vidéos dans les pièces jointes. Un import précédent pour ce chantier serait remplacé.')) {
       if (zipRef.current) zipRef.current.value = '';
       return;
@@ -117,11 +113,8 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
     setBusy(true);
     setImportMsg('Import en cours… (peut prendre plusieurs minutes selon la taille du ZIP et le nombre de photos)');
     try {
-      const fd = new FormData();
-      fd.append('zip', zip);
-      const r = await apiUpload<{ imported: { texts: number; photos: number; videos: number; audios: number; files: number; skipped: number }; warnings: string[] }>(
-        `/api/worksites/${worksiteId}/thread/import-whatsapp`, fd,
-      );
+      // le navigateur lit le zip et l'envoie par morceaux : plus de limite de taille
+      const r = await importWhatsappZip(worksiteId, zip, setImportMsg);
       const { imported: im, warnings } = r;
       setImportMsg(
         `Importé : ${im.texts} message(s), ${im.photos} photo(s), ${im.videos} vidéo(s), ${im.audios} note(s) vocale(s), ${im.files} fichier(s)`

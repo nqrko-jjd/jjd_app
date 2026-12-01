@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { notifyMessage } from '../lib/native-push.js';
 import { withTranslations } from '../lib/translate.js';
 import { reactionsFor, toggleReaction } from '../lib/reactions.js';
 import { refreshWorksiteStatus } from '../lib/worksite-status.js';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { unzipSync } from 'fflate';
 import { prisma } from '../db.js';
@@ -183,6 +183,102 @@ threadRouter.post(
   }),
 );
 
+type WaKind = 'photo' | 'video' | 'audio' | 'file';
+/** Range un média WhatsApp au bon moment du fil et renvoie son type. */
+async function storeWhatsappMedia(threadId: string, authorName: string, attach: string, buf: Uint8Array, createdAt: Date): Promise<WaKind> {
+  const ext = attach.toLowerCase().split('.').pop() ?? '';
+  if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+    const img = await storeImage(Buffer.from(buf));
+    await prisma.message.create({ data: { threadId, authorName, kind: 'photo', fileUrl: img.url, thumbUrl: img.thumbUrl, source: 'whatsapp', audience: 'internal', createdAt } });
+    return 'photo';
+  }
+  const kind: WaKind = ['mp4', 'mov', '3gp'].includes(ext) ? 'video' : ['opus', 'ogg', 'm4a', 'mp3', 'wav', 'aac', 'amr'].includes(ext) ? 'audio' : 'file';
+  const url = storeFile(Buffer.from(buf), attach, 'whatsapp');
+  await prisma.message.create({ data: { threadId, authorName, kind, fileUrl: url, body: kind === 'file' ? attach : undefined, source: 'whatsapp', audience: 'internal', createdAt } });
+  return kind;
+}
+
+/**
+ * Import WhatsApp en plusieurs envois, pour les exports trop lourds pour un seul envoi (> 500 Mo) :
+ * le navigateur lit le zip lui-même et envoie d'abord la discussion (.txt), puis chaque média un par un.
+ * Même adresse que l'import classique (?step=start|media|finish), donc mêmes réglages côté proxy.
+ */
+interface WaSession {
+  worksiteId: string; threadId: string; expires: number;
+  pending: Map<string, { author: string; createdAt: Date }>;
+  counts: { texts: number; photos: number; videos: number; audios: number; files: number; skipped: number };
+  warnings: string[];
+}
+const waSessions = new Map<string, WaSession>();
+function waSession(worksiteId: string, importId: string): WaSession {
+  const s = waSessions.get(importId);
+  if (!s || s.worksiteId !== worksiteId || s.expires < Date.now()) throw new HttpError(404, 'Import expiré : relance-le.');
+  s.expires = Date.now() + 6 * 3600_000;
+  return s;
+}
+
+async function stagedWhatsappImport(req: Request, res: Response) {
+  const worksiteId = req.params.worksiteId!;
+  const step = String(req.query.step);
+  for (const [k, v] of waSessions) if (v.expires < Date.now()) waSessions.delete(k);
+
+  if (step === 'start') {
+    if (!req.file) throw new HttpError(422, 'Discussion (.txt) manquante.');
+    const thread = await ensureThread(worksiteId);
+    const msgs = parseWhatsAppChat(req.file.buffer.toString('utf8'));
+    const people = await prisma.person.findMany({ where: { active: true }, select: { id: true, firstName: true, lastName: true, displayName: true } });
+    const matchAuthor = buildWhatsAppAuthorMatcher(people);
+    await prisma.message.deleteMany({ where: { threadId: thread.id, source: 'whatsapp' } });
+    const s: WaSession = { worksiteId, threadId: thread.id, expires: Date.now() + 6 * 3600_000, pending: new Map(), counts: { texts: 0, photos: 0, videos: 0, audios: 0, files: 0, skipped: 0 }, warnings: [] };
+    const texts: { threadId: string; authorName: string; kind: string; body: string; source: string; audience: string; createdAt: Date }[] = [];
+    let lastAt = 0;
+    for (const msg of msgs) {
+      if (!msg.author) continue;
+      const body = msg.body.trim();
+      if (!msg.attach && (WHATSAPP_SKIP_BODY.has(body) || body === '')) continue;
+      const who = matchAuthor(msg.author);
+      const at = Math.max(msg.at.getTime(), lastAt + 1);
+      lastAt = at;
+      if (body) texts.push({ threadId: thread.id, authorName: who.label, kind: 'text', body, source: 'whatsapp', audience: 'internal', createdAt: new Date(at) });
+      if (msg.attach) {
+        if (body) lastAt = at + 1;
+        s.pending.set(msg.attach.toLowerCase(), { author: who.label, createdAt: new Date(lastAt) });
+      }
+    }
+    for (let i = 0; i < texts.length; i += 500) await prisma.message.createMany({ data: texts.slice(i, i + 500) });
+    s.counts.texts = texts.length;
+    const importId = randomUUID();
+    waSessions.set(importId, s);
+    res.status(201).json({ importId, media: [...s.pending.keys()] });
+    return;
+  }
+
+  const importId = String(req.query.importId ?? '');
+  const s = waSession(worksiteId, importId);
+  if (step === 'media') {
+    if (!req.file) throw new HttpError(422, 'Média manquant.');
+    const original = req.file.originalname.split('/').pop()!;
+    const p = s.pending.get(original.toLowerCase());
+    if (!p) { res.json({ ok: true, ignored: true }); return; }
+    s.pending.delete(original.toLowerCase());
+    try {
+      const kind = await storeWhatsappMedia(s.threadId, p.author, original, req.file.buffer, p.createdAt);
+      s.counts[`${kind}s` as 'photos' | 'videos' | 'audios' | 'files']++;
+    } catch {
+      s.counts.skipped++; s.warnings.push(`${original} — média illisible`);
+    }
+    res.json({ ok: true });
+    return;
+  }
+  if (step === 'finish') {
+    for (const name of s.pending.keys()) { s.counts.skipped++; s.warnings.push(`${name} — média absent du zip`); }
+    waSessions.delete(importId);
+    res.json({ imported: s.counts, warnings: s.warnings.slice(0, 30) });
+    return;
+  }
+  throw new HttpError(400, 'Étape inconnue.');
+}
+
 /**
  * Importe un export WhatsApp (zip contenant le .txt de discussion + les
  * médias) directement dans le fil de ce chantier : les messages vont dans
@@ -192,11 +288,12 @@ threadRouter.post(
 threadRouter.post(
   '/import-whatsapp',
   requireAuth(...FIELD_OFFICE),
-  (req, res, next) => uploadZip.single('zip')(req, res, (err) => {
+  (req, res, next) => uploadZip.single(req.query.step ? 'file' : 'zip')(req, res, (err) => {
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') return next(new HttpError(413, 'ZIP trop volumineux : 500 Mo maximum.'));
     next(err);
   }),
   asyncHandler(async (req, res) => {
+    if (req.query.step) return stagedWhatsappImport(req, res);
     const worksiteId = req.params.worksiteId!;
     if (!req.file) throw new HttpError(422, 'Aucun fichier');
     const thread = await ensureThread(worksiteId);

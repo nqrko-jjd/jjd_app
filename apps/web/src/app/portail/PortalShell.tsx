@@ -6,10 +6,15 @@ import { usePathname } from 'next/navigation';
 import { portalApi, usePortal } from '@/lib/portal';
 import { LayoutGrid, Building2, Wrench, FileText, CalendarDays, FolderOpen, MessageSquare, Menu, X, LogOut, KeyRound, type LucideIcon } from 'lucide-react';
 
+/** Émis par la messagerie quand une conversation vient d'être lue : le compteur se met à jour tout de suite. */
+export const PORTAL_READ_EVENT = 'jjd-portal-read';
+type UnreadThread = { worksiteId: string; title: string; subject?: string; lastMessage: string; unread: number };
+
 type NavItem = { href: string; label: string; ic: LucideIcon; full?: boolean; portfolio?: boolean };
 
 const NAV: NavItem[] = [
   { href: '/portail/accueil', label: 'Accueil', ic: LayoutGrid },
+  { href: '/portail/messages', label: 'Messages', ic: MessageSquare },
   // portfolio : n'a de sens que pour qui gère plusieurs immeubles (syndic) — un client
   // particulier avec son propre projet en direct n'en a pas besoin (comme la maquette).
   { href: '/portail/immeubles', label: 'Immeubles & projets', ic: Building2, portfolio: true },
@@ -17,7 +22,6 @@ const NAV: NavItem[] = [
   { href: '/portail/devis', label: 'Devis', ic: FileText, full: true },
   { href: '/portail/planning', label: 'Planning', ic: CalendarDays, portfolio: true },
   { href: '/portail/documents', label: 'Documents', ic: FolderOpen, full: true },
-  { href: '/portail/messages', label: 'Messages', ic: MessageSquare },
   { href: '/portail/mot-de-passe', label: 'Mon mot de passe', ic: KeyRound },
 ];
 
@@ -33,7 +37,8 @@ export function PortalShell({
   const profileLabel = me?.access === 'limited' ? 'Résident' : me?.scope === 'syndic' ? 'Syndic' : me?.scope === 'promoter' ? 'Promoteur' : 'Particulier';
   const nav = NAV.filter((n) => (!n.full || me?.access !== 'limited') && (!n.portfolio || portfolio)).map(n => ({...n,label: n.portfolio && me?.scope === 'promoter' && n.href.endsWith('immeubles') ? 'Mes projets' : n.label}));
   const primary = nav.filter(n => ['/portail/accueil', '/portail/immeubles', '/portail/interventions', '/portail/messages'].includes(n.href));
-  const [unread, setUnread] = useState(0);
+  const [unreadThreads, setUnreadThreads] = useState<UnreadThread[]>([]);
+  const unread = unreadThreads.reduce((s, t) => s + t.unread, 0);
   const [pwBanner, setPwBanner] = useState(false);
   useEffect(() => {
     try { setPwBanner(localStorage.getItem('jjd_portal_pw_banner') === 'show'); } catch { /* */ }
@@ -44,10 +49,11 @@ export function PortalShell({
   }
   useEffect(() => {
     if (!me) return;
-    const check = () => portalApi<{ items: { unread: number }[] }>('/messages').then((r) => setUnread(r.items.reduce((s, t) => s + t.unread, 0))).catch(() => {});
+    const check = () => portalApi<{ items: UnreadThread[] }>('/messages').then((r) => setUnreadThreads(r.items.filter((t) => t.unread > 0))).catch(() => {});
     check();
     const t = setInterval(check, 20000);
-    return () => clearInterval(t);
+    window.addEventListener(PORTAL_READ_EVENT, check);
+    return () => { clearInterval(t); window.removeEventListener(PORTAL_READ_EVENT, check); };
   }, [me]);
 
   return (
@@ -127,6 +133,16 @@ export function PortalShell({
               <Link href="/portail/mot-de-passe" className="p-btn-line">Choisir</Link>
               <button type="button" className="p-btn-line" style={{ marginLeft: 0 }} onClick={dismissPwBanner}>Plus tard</button>
             </div>
+          )}
+          {unread > 0 && !pathname.startsWith('/portail/messages') && (
+            <Link href={unreadThreads.length === 1 ? `/portail/messages?chantier=${unreadThreads[0]!.worksiteId}` : '/portail/messages'} className="p-newmsg" role="status">
+              <span className="ic"><MessageSquare size={22} /></span>
+              <span className="txt">
+                <strong>{unread === 1 ? 'JJD vous a envoyé un message' : `JJD vous a envoyé ${unread} messages`}</strong>
+                <span>{unreadThreads.length === 1 ? `${unreadThreads[0]!.subject ?? unreadThreads[0]!.title} : ${unreadThreads[0]!.lastMessage}` : `Dans ${unreadThreads.length} conversations`}</span>
+              </span>
+              <span className="go">Lire et répondre</span>
+            </Link>
           )}
           {children}
         </div>

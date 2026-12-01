@@ -92,7 +92,7 @@ export default function PortalDashboard() {
                 <div className="facts">
                   {visit && <span className="p-chip"><CalendarClock size={15} /> Prochain passage : <b>{visit}</b></span>}
                   {cur && <span className="p-chip">En ce moment : <b>{cur.name}</b></span>}
-                  <Link href={`/portail/chantier/${sp.id}?discussion=1`} className="p-chip go"><MessageCircle size={15} /> {`Écrire à ${sp.manager ?? 'JJD'}`}</Link>
+                  <Link href={`/portail/messages?chantier=${sp.id}`} className="p-chip go"><MessageCircle size={15} /> {`Écrire à ${sp.manager ?? 'JJD'}`}</Link>
                   <Link href={`/portail/chantier/${sp.id}`} className="p-chip">Tout le chantier →</Link>
                 </div>
               </div>

@@ -326,3 +326,33 @@ test('structured requests: scoped context, contacts, PDF ownership, persisted br
   const list=await (await fetch(`${base}/api/portal/requests`,{headers:auth()})).json();assert(list.items.some((r:{id:string})=>r.id===created.id));
   await prisma.crmOpportunity.delete({where:{id:created.id}});await prisma.contact.delete({where:{id:person.id}});await prisma.contact.deleteMany({where:{id:{in:[building.id,foreign.id]}}});
 });
+
+test('portail : conversations — liste complète, fil d’une intervention, messages internes jamais visibles', async () => {
+  await prisma.contact.deleteMany({ where: { name: 'ACP Portail Messages — test' } });
+  await prisma.worksite.deleteMany({ where: { ref: { in: ['R-PMSG-1', 'R-PMSG-2'] } } });
+  const acp = await prisma.contact.create({
+    data: { name: 'ACP Portail Messages — test', normalizedName: 'acp portail messages test', type: 'client', kind: 'acp', syndicId, source: 'test' },
+  });
+  const talked = await prisma.worksite.create({ data: { ref: 'R-PMSG-1', title: 'Avec messages', acpId: acp.id, source: 'test' } });
+  const silent = await prisma.worksite.create({ data: { ref: 'R-PMSG-2', title: 'Sans message', acpId: acp.id, source: 'test' } });
+  const thread = await prisma.thread.create({ data: { worksiteId: talked.id } });
+  await prisma.message.create({ data: { threadId: thread.id, kind: 'text', body: 'note interne', audience: 'internal' } });
+
+  const sent = await fetch(`${base}/api/portal/worksites/${talked.id}/messages`, {
+    method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify({ body: 'Bonjour JJD' }),
+  });
+  assert.equal(sent.status, 201);
+
+  const conv = await (await fetch(`${base}/api/portal/worksites/${talked.id}/messages`, { headers: auth() })).json();
+  assert.deepEqual(conv.messages.map((m: { body: string; fromClient: boolean }) => [m.body, m.fromClient]), [['Bonjour JJD', true]]);
+
+  const ids = async (q: string) => (await (await fetch(`${base}/api/portal/messages${q}`, { headers: auth() })).json()).items.map((i: { worksiteId: string }) => i.worksiteId);
+  const short = await ids('');
+  assert.ok(short.includes(talked.id) && !short.includes(silent.id));
+  const all = await ids('?all=1');
+  assert.ok(all.includes(talked.id) && all.includes(silent.id));
+  assert.equal(new Set(all).size, all.length);
+
+  const foreign = await prisma.worksite.create({ data: { ref: `R-PMSG-X${Date.now()}`, title: 'Chantier d’un autre client', source: 'test' } });
+  assert.equal((await fetch(`${base}/api/portal/worksites/${foreign.id}/messages`, { headers: auth() })).status, 404);
+});

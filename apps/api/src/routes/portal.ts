@@ -766,8 +766,14 @@ portalRouter.post(
 // importé comme "non lu" au premier chargement (même logique que messagerie.ts côté staff).
 const PORTAL_READ_TRACKING_LAUNCHED_AT = new Date('2026-09-17T00:00:00.000Z');
 
-/** Toutes les conversations visibles par ce client, tous chantiers confondus — vue "boîte de
- *  réception" absente jusqu'ici (les messages n'étaient consultables que fiche par fiche). */
+/** Écrit depuis le portail : adressé au client et sans compte interne. */
+const fromClient = (m: { authorId: string | null; audience: string }) => !m.authorId && m.audience === 'client';
+const messagePreview = (m: { body: string | null; kind: string }) =>
+  gifBody(m.body) ? 'GIF' : m.body || ({ photo: 'Photo', video: 'Vidéo', audio: 'Note vocale', file: 'Fichier' }[m.kind] ?? '');
+const gifBody = (body: string | null) => !!body && body.startsWith('[gif]');
+
+/** Toutes les conversations visibles par ce client, tous chantiers confondus (boîte de réception).
+ *  `?all=1` ajoute les interventions sans message, pour pouvoir ouvrir une conversation. */
 portalRouter.get(
   '/messages',
   requirePortal,
@@ -777,7 +783,7 @@ portalRouter.get(
     const threads = await prisma.thread.findMany({
       where: { kind: 'worksite', worksite: worksiteScope(u), messages: { some: msgFilter } },
       include: {
-        worksite: { select: { id: true, ref: true, title: true, acp: { select: { name: true } } } },
+        worksite: { select: { id: true, ref: true, title: true, status: true, acp: { select: { name: true } } } },
         messages: { where: msgFilter, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
@@ -793,21 +799,67 @@ portalRouter.get(
       },
     })));
     const items = threads
-      .filter((t) => t.worksite)
-      .map((t, i) => {
+      .map((t, i) => ({ t, unread: unreadCounts[i]! }))
+      .filter(({ t }) => t.worksite)
+      .map(({ t, unread }) => {
+        const w = t.worksite!;
         const last = t.messages[0];
         return {
-          threadId: t.id,
-          worksiteId: t.worksite!.id,
-          ref: t.worksite!.ref,
-          title: t.worksite!.acp?.name ?? t.worksite!.title,
-          lastMessage: last?.body ?? (last ? '📷 Photo' : ''),
+          threadId: t.id as string | null,
+          worksiteId: w.id,
+          ref: w.ref,
+          title: w.acp?.name ?? w.title,
+          subject: w.title,
+          building: w.acp?.name ?? null,
+          statusLabel: wsLabel(w.status),
+          lastMessage: last ? messagePreview(last) : '',
+          lastFromClient: !!last && fromClient(last),
           lastAt: last?.createdAt.toISOString() ?? null,
-          unread: unreadCounts[i]!,
+          unread,
         };
       })
       .sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''));
+    if (req.query.all === '1') {
+      const others = await prisma.worksite.findMany({
+        where: { AND: [worksiteScope(u), { id: { notIn: items.map((i) => i.worksiteId) } }] },
+        orderBy: { updatedAt: 'desc' },
+        take: 200,
+        select: { id: true, ref: true, title: true, status: true, acp: { select: { name: true } } },
+      });
+      items.push(...others.map((w) => ({
+        threadId: null, worksiteId: w.id, ref: w.ref, title: w.acp?.name ?? w.title, subject: w.title,
+        building: w.acp?.name ?? null, statusLabel: wsLabel(w.status), lastMessage: '', lastFromClient: false, lastAt: null, unread: 0,
+      })));
+    }
     res.json({ items });
+  }),
+);
+
+/** La conversation d'une intervention : messages au client + photos/fichiers partagés, dans l'ordre. */
+portalRouter.get(
+  '/worksites/:id/messages',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const u = req.portalUser!;
+    const w = await prisma.worksite.findFirst({
+      where: { id: req.params.id!, ...worksiteScope(u) },
+      select: {
+        id: true, ref: true, title: true, status: true,
+        acp: { select: { name: true } },
+        manager: { select: { displayName: true, firstName: true } },
+        thread: { select: { id: true, messages: { where: { OR: [{ audience: 'client' }, { sharedWithClient: true }] }, orderBy: { createdAt: 'asc' } } } },
+      },
+    });
+    if (!w) throw new HttpError(404, 'Chantier introuvable');
+    res.json({
+      worksite: { id: w.id, ref: w.ref, title: w.title, building: w.acp?.name ?? null, statusLabel: wsLabel(w.status) },
+      manager: managerName(w.manager),
+      threadId: w.thread?.id ?? null,
+      messages: (w.thread?.messages ?? []).map((m) => ({
+        id: m.id, body: m.body, kind: m.kind, fileUrl: m.fileUrl, thumbUrl: m.thumbUrl,
+        authorName: m.authorName, createdAt: m.createdAt, fromClient: fromClient(m),
+      })),
+    });
   }),
 );
 

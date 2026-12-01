@@ -2,10 +2,11 @@
 import { dateLocale } from '@/lib/ui-language';
 import { Suspense, use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
+import { MessageSquare } from 'lucide-react';
 import { Gallery, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
 interface Data {
@@ -49,17 +50,16 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   const sp = useSearchParams();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [msgOpen, setMsgOpen] = useState(sp.get('discussion') === '1');
+  const router = useRouter();
   const full = data?.access !== 'limited';
-  const [msg, setMsg] = useState('');
   const [pay, setPay] = useState<string | null>(null);
   const [gal, setGal] = useState<{ items: GalleryItem[]; index: number } | null>(null);
 
   const load = () => portalApi<Data>(`/worksites/${id}`).then((d) => { setData(d); setLoadError(null); }).catch((e) => setLoadError(e instanceof Error ? e.message : 'Erreur'));
   useEffect(() => { if (me) load(); }, [me, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (msgOpen && data?.threadId) portalApi(`/messages/${data.threadId}/read`, { method: 'POST' }).catch(() => {});
-  }, [msgOpen, data?.threadId]);
+    if (sp.get('discussion') === '1') router.replace(`/portail/messages?chantier=${id}`);
+  }, [sp, id, router]);
 
   if (loading || !me) return null;
   if (!data) {
@@ -78,12 +78,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   ];
   const openGallery = (id: string) => setGal({ items: galleryItems, index: Math.max(0, galleryItems.findIndex((p) => p.id === id)) });
 
-  async function send() {
-    if (!msg.trim()) return;
-    await portalApi(`/worksites/${id}/messages`, { method: 'POST', body: { body: msg.trim() } });
-    setMsg('');
-    load();
-  }
+  const lastMessage = [...data.messages].reverse().find((m) => m.kind !== 'status');
   async function openPdf(docId: string) {
     try { await portalDownload(`/documents/${docId}/pdf`); }
     catch { alert('PDF indisponible.'); }
@@ -98,6 +93,15 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
 
         <div className="eyebrow" style={{ color: 'var(--p-ink-3)' }}>INTERVENTION {w.ref}{w.address ? ` · ${w.address}` : ''}</div>
         <h1 style={{ margin: '0.3rem 0 1.2rem' }}>{w.title}</h1>
+
+        <Link href={`/portail/messages?chantier=${w.id}`} className="p-newmsg p-chat-cta">
+          <span className="ic"><MessageSquare size={22} /></span>
+          <span className="txt">
+            <strong>{data.messages.length ? 'Votre conversation avec JJD' : 'Une question sur cette intervention ?'}</strong>
+            <span>{lastMessage ? `${lastMessage.fromClient ? 'Vous' : lastMessage.authorName ?? 'JJD'} : ${lastMessage.body || 'Fichier'}` : 'Écrivez directement à l’équipe : la réponse arrive ici.'}</span>
+          </span>
+          <span className="go">{data.messages.length ? 'Voir et répondre' : 'Écrire à JJD'}</span>
+        </Link>
 
         {w.coverUrl && (
           <div className="p-cover">
@@ -181,9 +185,9 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     <div style={{ fontWeight: 700 }}>{data.manager.name}</div>
                     <div className="p-note">Chef de chantier</div>
                   </div>
-                  <button className="p-btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }} onClick={() => setMsgOpen(true)}>
+                  <Link href={`/portail/messages?chantier=${w.id}`} className="p-btn-primary" style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
                     Écrire
-                  </button>
+                  </Link>
                 </div>
               </div>
             )}
@@ -217,33 +221,6 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
               </div>
             )}
 
-            <div className="p-panel">
-              <div className="p-panel-h"><h2>Échanger avec JJD</h2></div>
-              <p className="p-note" style={{ marginBottom: '0.9rem' }}>Votre fil dédié à cette intervention.</p>
-              <button className="p-btn-primary" onClick={() => setMsgOpen((v) => !v)}>
-                {msgOpen ? 'Fermer la discussion' : `Ouvrir la discussion${data.messages.length ? ` (${data.messages.length})` : ''}`}
-              </button>
-            </div>
-
-            {msgOpen && (
-              <div className="p-panel">
-                <div className="p-thread">
-                  {data.messages.length === 0 && <p className="p-note">Aucun message pour l’instant. Écrivez à l’équipe ci-dessous : nous répondons ici.</p>}
-                  {data.messages.map((m) => (
-                    <div key={m.id} className={`p-msg ${m.fromClient ? 'mine' : ''} ${m.kind === 'status' ? 'status' : ''}`}>
-                      {m.kind !== 'status' && <div className="who">{m.authorName} · {new Date(m.createdAt).toLocaleString('fr-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>}
-                      {m.kind === 'file' && m.fileUrl
-                        ? <div className="bubble"><a href={m.fileUrl} target="_blank" rel="noreferrer">📎 {m.body || 'Fichier'}</a></div>
-                        : <div className="bubble">{m.body}</div>}
-                    </div>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-                  <input className="p-input" placeholder="Votre message…" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
-                  <button className="p-btn-primary" onClick={send} disabled={!msg.trim()}>Envoyer</button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>

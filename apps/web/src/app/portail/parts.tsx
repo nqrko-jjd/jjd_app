@@ -2,8 +2,8 @@
 /* Éléments partagés du portail client : parcours en 5 étapes, anneau d'avancement, étapes du chantier,
    liste « À faire de votre côté » et fenêtre de paiement (IBAN + QR de virement). */
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { Check, Copy, Euro, FileSignature, Inbox, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Copy, Download, Euro, FileSignature, Inbox, X } from 'lucide-react';
 import { dateLocale } from '@/lib/ui-language';
 import { portalApi } from '@/lib/portal';
 
@@ -200,5 +200,50 @@ export function BuildingArt({ seed }: { seed: string }) {
       <circle cx={x0 - 26} cy={136} r={16} fill="#7fa08a" /><rect x={x0 - 27.5} y={140} width={3} height={12} fill="#6b5a48" />
       <circle cx={x0 + w + 24} cy={140} r={12} fill="#93b39b" />
     </svg>
+  );
+}
+
+export interface GalleryItem { id: string; url: string; thumbUrl?: string | null; caption?: string | null; date?: string | null }
+
+/** Galerie plein écran : flèches, clavier (← → Échap) et glisser du doigt sur mobile. */
+export function Gallery({ items, index, onClose }: { items: GalleryItem[]; index: number; onClose: () => void }) {
+  const [i, setI] = useState(index);
+  const x0 = useRef<number | null>(null);
+  const n = items.length;
+  const go = (d: number) => setI((v) => (v + d + n) % n);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); };
+    window.addEventListener('keydown', k);
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = prev; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n]);
+  // précharge les voisines pour un défilement sans attente
+  useEffect(() => { [1, -1].forEach((d) => { const it = items[(i + d + n) % n]; if (it) { const im = new Image(); im.src = it.url; } }); }, [i, items, n]);
+  const it = items[i];
+  if (!it) return null;
+  return (
+    <div className="p-gal" role="dialog" aria-modal="true" aria-label="Photos" onClick={onClose}
+      onTouchStart={(e) => { x0.current = e.touches[0]!.clientX; }}
+      onTouchEnd={(e) => { if (x0.current == null) return; const dx = e.changedTouches[0]!.clientX - x0.current; x0.current = null; if (Math.abs(dx) > 45) { e.preventDefault(); go(dx < 0 ? 1 : -1); } }}>
+      <div className="p-gal-top" onClick={(e) => e.stopPropagation()}>
+        <span>{i + 1} / {n}</span>
+        <span style={{ display: 'flex', gap: '0.4rem' }}>
+          <a className="p-gal-btn" href={it.url} download target="_blank" rel="noreferrer" aria-label="Télécharger"><Download size={20} /></a>
+          <button type="button" className="p-gal-btn" onClick={onClose} aria-label="Fermer"><X size={22} /></button>
+        </span>
+      </div>
+      {n > 1 && <button type="button" className="p-gal-btn p-gal-nav l" onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Photo précédente"><ChevronLeft size={28} /></button>}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img key={it.id} src={it.url} alt={it.caption ?? ''} onClick={(e) => e.stopPropagation()} />
+      {n > 1 && <button type="button" className="p-gal-btn p-gal-nav r" onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Photo suivante"><ChevronRight size={28} /></button>}
+      {(it.caption || it.date) && <div className="p-gal-cap" onClick={(e) => e.stopPropagation()}>{it.caption && <strong>{it.caption}</strong>}{it.date && <span>{fdate(it.date, { day: 'numeric', month: 'long', year: 'numeric' })}</span>}</div>}
+      {n > 1 && n <= 40 && (
+        <div className="p-gal-strip" onClick={(e) => e.stopPropagation()}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {items.map((t, k) => <img key={t.id} src={t.thumbUrl ?? t.url} alt="" className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}
+        </div>
+      )}
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
-import { PayModal, Phases, Tracker, visitLabel, type Phase } from '../../parts';
+import { Gallery, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
 interface Data {
   worksite: {
@@ -53,6 +53,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   const full = data?.access !== 'limited';
   const [msg, setMsg] = useState('');
   const [pay, setPay] = useState<string | null>(null);
+  const [gal, setGal] = useState<{ items: GalleryItem[]; index: number } | null>(null);
 
   const load = () => portalApi<Data>(`/worksites/${id}`).then((d) => { setData(d); setLoadError(null); }).catch((e) => setLoadError(e instanceof Error ? e.message : 'Erreur'));
   useEffect(() => { if (me) load(); }, [me, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,6 +71,12 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
     );
   }
   const w = data.worksite;
+  // toutes les photos du chantier (rapports puis galerie), dans l'ordre de la page — sans les vidéos
+  const galleryItems: GalleryItem[] = [
+    ...data.reports.flatMap((r) => r.photos.map((p) => ({ ...p, date: r.date }))),
+    ...data.photos.filter((p) => !p.video).map((p) => ({ ...p, date: p.createdAt })),
+  ];
+  const openGallery = (id: string) => setGal({ items: galleryItems, index: Math.max(0, galleryItems.findIndex((p) => p.id === id)) });
 
   async function send() {
     if (!msg.trim()) return;
@@ -134,10 +141,10 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     {r.photos.length > 0 && (
                       <div className="p-photos" style={{ marginTop: '0.6rem' }}>
                         {r.photos.map((p) => (
-                          <a key={p.id} href={p.url} target="_blank" rel="noreferrer">
+                          <button type="button" className="p-ph" key={p.id} onClick={() => openGallery(p.id)} aria-label="Agrandir la photo">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} />
-                          </a>
+                          </button>
                         ))}
                       </div>
                     )}
@@ -150,10 +157,10 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                         <video key={p.id} src={p.url} controls preload="metadata" style={{ width: '100%', borderRadius: 8 }} />
                       ) : (
                         <figure key={p.id}>
-                          <a href={p.url} target="_blank" rel="noreferrer">
+                          <button type="button" className="p-ph" onClick={() => openGallery(p.id)} aria-label="Agrandir la photo">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} loading="lazy" />
-                          </a>
+                          </button>
                           <figcaption>{p.caption ? <strong>{p.caption}</strong> : null}<span>{d(p.createdAt)}</span></figcaption>
                         </figure>
                       )
@@ -241,6 +248,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </div>
       {pay && <PayModal id={pay} onClose={() => { setPay(null); load(); }} />}
+      {gal && <Gallery items={gal.items} index={gal.index} onClose={() => setGal(null)} />}
     </PortalShell>
   );
 }

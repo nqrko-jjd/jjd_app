@@ -627,3 +627,24 @@
 .p-decide .p-track li span { visibility: hidden; white-space: nowrap; }
 .p-decide .p-track li.cur span { visibility: visible; }
 .p-decide .p-track li.cur:nth-child(n+4) span { justify-self: end; }
+
+/* galerie photos plein écran */
+.p-photos button.p-ph { padding: 0; border: 0; background: none; cursor: zoom-in; display: block; width: 100%; }
+.p-gal { position: fixed; inset: 0; z-index: 1000; background: rgba(8, 20, 16, 0.94); display: flex; align-items: center; justify-content: center; animation: p-gal-in .15s ease-out; touch-action: pan-y; }
+@keyframes p-gal-in { from { opacity: 0; } to { opacity: 1; } }
+.p-gal > img { max-width: min(92vw, 1400px); max-height: calc(100vh - 190px); object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.5); user-select: none; }
+.p-gal-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 0.8rem 1rem; color: #fff; font-size: 0.9rem; font-weight: 600; }
+.p-gal-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; border: 0; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; }
+.p-gal-btn:hover { background: rgba(255,255,255,.22); }
+.p-gal-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; }
+.p-gal-nav.l { left: 1rem; } .p-gal-nav.r { right: 1rem; }
+.p-gal-cap { position: absolute; bottom: 86px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.85); font-size: 0.88rem; display: flex; flex-direction: column; gap: 0.15rem; padding: 0 1rem; }
+.p-gal-cap strong { color: #fff; }
+.p-gal-strip { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; gap: 6px; justify-content: center; overflow-x: auto; padding: 0 1rem; }
+.p-gal-strip img { width: 60px; height: 46px; object-fit: cover; border-radius: 5px; opacity: .45; cursor: pointer; flex: none; border: 2px solid transparent; }
+.p-gal-strip img.on { opacity: 1; border-color: #fff; }
+@media (max-width: 640px) {
+  .p-gal-nav { display: none; }
+  .p-gal > img { max-width: 100vw; border-radius: 0; }
+  .p-gal-strip { justify-content: flex-start; }
+}

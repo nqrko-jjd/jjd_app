@@ -135,6 +135,7 @@ function CrmInner() {
                     {(o.contact?.name ?? o.acp?.name) && <div className="eyebrow-mini">{o.contact?.name ?? o.acp?.name}</div>}
                     <button type="button" className="crm-card-title" onClick={() => o.requestBrief ? setViewing(o) : setEditing(o)}>{o.title}</button>
                     {o.worksite && <a className="chip" style={{ marginTop: '0.25rem', display: 'inline-block' }} href={`/app/chantiers/${o.worksite.id}`} title="Ouvrir le chantier">🏗 {o.worksite.ref} →</a>}
+                    {o.requestBrief?.sav && <a className="badge crit" style={{ marginTop: '0.25rem', marginRight: '0.3rem', display: 'inline-block' }} href={`/app/chantiers/${o.requestBrief.sav.worksiteId}`} title="Ouvrir le chantier concerné">SAV · {o.requestBrief.sav.ref}</a>}
                     {o.source === 'email-ia' && (
                       <span className="badge plain" style={{ fontSize: '0.68rem', marginTop: '0.2rem' }} title="Créée automatiquement depuis un mail par l'IA — à vérifier avant de la traiter comme confirmée">
                         🤖 Détectée par mail, à vérifier

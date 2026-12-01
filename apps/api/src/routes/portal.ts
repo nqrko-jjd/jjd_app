@@ -1016,6 +1016,7 @@ portalRouter.post(
     }).parse(req.body);
     // Un immeuble existant et un « nouvel immeuble » s'excluent.
     if (input.buildingId && input.requestBrief) input.requestBrief.newBuilding = null;
+    if (input.requestBrief) delete input.requestBrief.sav;
     // Scope checks apply to every submitted ID, not only to the UI picker.
     if (input.buildingId && !await prisma.contact.findFirst({ where: { AND: [buildingScope(u), { id: input.buildingId }] } })) throw new HttpError(403, 'Immeuble non accessible.');
     if (input.requestBrief?.relatedWorksiteId && !await prisma.worksite.findFirst({ where: { AND: [worksiteScope(u), { id: input.requestBrief.relatedWorksiteId, acpId: input.buildingId ?? null }] } })) throw new HttpError(403, 'Dossier non accessible pour cet immeuble.');
@@ -1089,6 +1090,109 @@ portalRouter.post(
     res.status(201).json({ id: opp.id, reference });
   }),
 );
+
+/* ------------------------------------------------------- service après-vente */
+
+/** Un SAV se demande sur des travaux terminés ; pendant le chantier, le client passe par la messagerie. */
+const SAV_STATUSES = ['done', 'to_invoice', 'invoiced', 'closed'];
+
+portalRouter.get('/sav', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  const mine = await prisma.worksite.findMany({
+    where: worksiteScope(u),
+    orderBy: [{ endedOn: 'desc' }, { updatedAt: 'desc' }],
+    select: { id: true, ref: true, title: true, status: true, endedOn: true, acp: { select: { name: true } } },
+  });
+  const ids = new Set(mine.map((w) => w.id));
+  const rows = await prisma.crmOpportunity.findMany({
+    where: { source: 'portail', title: { startsWith: 'SAV ' } },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+  const requests = rows.flatMap((r) => {
+    const brief = r.requestBrief as { requesterId?: string; sav?: { worksiteId: string; ref: string; title: string } } | null;
+    if (!brief?.sav || !ids.has(brief.sav.worksiteId)) return [];
+    // même règle que les autres demandes : le syndic / promoteur voit tout, les autres voient les leurs
+    if (!(u.syndicId || u.promoterId) && brief.requesterId !== u.id) return [];
+    return [{
+      id: r.id, reference: `SAV-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`,
+      worksiteId: brief.sav.worksiteId, ref: brief.sav.ref, title: brief.sav.title,
+      description: r.note ?? '', createdAt: r.createdAt,
+      statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude',
+    }];
+  });
+  res.json({
+    worksites: mine.filter((w) => SAV_STATUSES.includes(w.status)).map((w) => ({ id: w.id, ref: w.ref, title: w.title, building: w.acp?.name ?? null, endedOn: w.endedOn })),
+    requests,
+  });
+}));
+
+portalRouter.post('/worksites/:id/sav', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  const input = z.object({
+    description: z.string().trim().min(10, 'Décrivez le problème en quelques mots.').max(4000),
+    urgency: z.enum(['normal', 'soon', 'urgent']).default('normal'),
+    contactName: z.string().trim().max(200).default(''),
+    contactPhone: z.string().trim().max(100).default(''),
+    requestKey: z.string().uuid().optional(),
+    // uniquement des photos envoyées par /requests/photos
+    photos: z.array(z.object({ url: z.string().startsWith('/uploads/media/'), thumbUrl: z.string().startsWith('/uploads/media/').nullish() })).max(10).default([]),
+  }).parse(req.body);
+  const w = await prisma.worksite.findFirst({
+    where: { id: req.params.id!, ...worksiteScope(u) },
+    select: { id: true, ref: true, title: true, status: true, acpId: true, unitLabel: true, thread: { select: { id: true } } },
+  });
+  if (!w) throw new HttpError(404, 'Chantier introuvable');
+  if (!SAV_STATUSES.includes(w.status)) throw new HttpError(422, 'Ce chantier est encore en cours : écrivez à l’équipe par la messagerie.');
+  const reference = (o: { id: string; createdAt: Date }) => `SAV-${o.createdAt.getFullYear()}-${o.id.slice(-5).toUpperCase()}`;
+  const key = input.requestKey ? `${u.id}:${input.requestKey}` : null;
+  if (key) {
+    const existing = await prisma.crmOpportunity.findUnique({ where: { portalRequestKey: key } });
+    if (existing) { res.status(201).json({ id: existing.id, reference: reference(existing) }); return; }
+  }
+  const isUrgent = input.urgency === 'urgent';
+  const opp = await prisma.crmOpportunity.create({
+    data: {
+      title: `SAV ${w.ref} · ${w.title}`,
+      portalRequestKey: key,
+      requestBrief: { ...requestBriefInput.parse({}), sav: { worksiteId: w.id, ref: w.ref, title: w.title }, requesterId: u.id },
+      stage: 'new',
+      contactId: u.contactId,
+      acpId: w.acpId,
+      source: 'portail',
+      nextActionOn: new Date(),
+      nextActionNote: isUrgent ? 'SAV — URGENT' : input.urgency === 'soon' ? 'SAV — à traiter cette semaine' : 'SAV à examiner',
+      note: input.description,
+      unitLabel: w.unitLabel,
+      urgent: isUrgent,
+      urgency: input.urgency,
+      onSiteContactName: input.contactName || null,
+      onSiteContactPhone: input.contactPhone || null,
+      photos: { create: input.photos.map((p) => ({ url: p.url, thumbUrl: p.thumbUrl ?? null })) },
+    },
+  });
+  // trace dans le fil interne du chantier, pour l'équipe qui l'a réalisé
+  const thread = w.thread ?? (await prisma.thread.create({ data: { worksiteId: w.id } }));
+  await prisma.message.create({
+    data: { threadId: thread.id, authorName: u.label, kind: 'status', body: `Demande de SAV introduite par le client : ${input.description.slice(0, 500)}` },
+  });
+  await sendMail(
+    'info@jjd-consult.be',
+    `Demande de SAV ${w.ref} — ${u.label}`,
+    [
+      `${u.label} demande un service après-vente via le portail.`,
+      '',
+      `Chantier : ${w.ref} · ${w.title}`,
+      input.description,
+      input.contactName || input.contactPhone ? `Contact : ${[input.contactName, input.contactPhone].filter(Boolean).join(' · ')}` : null,
+      input.photos.length ? `${input.photos.length} photo(s) jointe(s)` : null,
+      input.urgency === 'soon' ? '\nÀ traiter cette semaine' : null,
+      isUrgent ? '\n⚠️ URGENT' : null,
+      '\nÀ retrouver dans le Pipeline JJD.',
+    ].filter((l) => l !== null).join('\n'),
+  ).catch((error: unknown) => console.error('Notification SAV non envoyée', error));
+  res.status(201).json({ id: opp.id, reference: reference(opp) });
+}));
 
 /** Langue de l'espace client (fr, nl, en, pt-BR) — choisie par le client lui-même. */
 portalRouter.put(

@@ -356,3 +356,41 @@ test('portail : conversations — liste complète, fil d’une intervention, mes
   const foreign = await prisma.worksite.create({ data: { ref: `R-PMSG-X${Date.now()}`, title: 'Chantier d’un autre client', source: 'test' } });
   assert.equal((await fetch(`${base}/api/portal/worksites/${foreign.id}/messages`, { headers: auth() })).status, 404);
 });
+
+test('portail : SAV — seulement sur un chantier terminé du client, visible au suivi, référence stable', async () => {
+  await prisma.crmOpportunity.deleteMany({ where: { title: { startsWith: 'SAV R-PSAV' } } });
+  await prisma.worksite.deleteMany({ where: { ref: { startsWith: 'R-PSAV' } } });
+  await prisma.contact.deleteMany({ where: { name: 'ACP Portail SAV — test' } });
+  const acp = await prisma.contact.create({
+    data: { name: 'ACP Portail SAV — test', normalizedName: 'acp portail sav test', type: 'client', kind: 'acp', syndicId, source: 'test' },
+  });
+  const done = await prisma.worksite.create({ data: { ref: 'R-PSAV-1', title: 'Toiture terminée', status: 'done', acpId: acp.id, source: 'test' } });
+  const running = await prisma.worksite.create({ data: { ref: 'R-PSAV-2', title: 'En cours', status: 'to_plan', acpId: acp.id, source: 'test' } });
+  const foreign = await prisma.worksite.create({ data: { ref: 'R-PSAV-3', title: 'Autre client', status: 'done', source: 'test' } });
+  const send = (id: string, body: Record<string, unknown>) => fetch(`${base}/api/portal/worksites/${id}/sav`, {
+    method: 'POST', headers: { ...auth(), 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const body = { description: 'La gouttière fuit depuis hier', urgency: 'soon', contactName: 'Mme Test', requestKey: '7b1f0c1e-3a55-4d2c-9d2a-1f6f6f0b2a11' };
+
+  assert.equal((await send(running.id, body)).status, 422);
+  assert.equal((await send(foreign.id, body)).status, 404);
+  assert.notEqual((await send(done.id, { ...body, description: 'court' })).status, 201);
+  assert.notEqual((await send(done.id, { ...body, photos: [{ url: 'https://exemple.test/x.jpg' }] })).status, 201);
+
+  const first = await (await send(done.id, body)).json();
+  const again = await (await send(done.id, body)).json();
+  assert.equal(again.id, first.id);
+  assert.match(first.reference, /^SAV-/);
+
+  const opp = await prisma.crmOpportunity.findUnique({ where: { id: first.id } });
+  assert.equal(opp?.title, 'SAV R-PSAV-1 · Toiture terminée');
+  assert.equal(opp?.acpId, acp.id);
+  const thread = await prisma.thread.findUnique({ where: { worksiteId: done.id }, include: { messages: true } });
+  assert.equal(thread?.messages.length, 1);
+  assert.equal(thread?.messages[0]?.audience, 'internal');
+
+  const sav = await (await fetch(`${base}/api/portal/sav`, { headers: auth() })).json();
+  const ids = sav.worksites.map((w: { id: string }) => w.id);
+  assert.ok(ids.includes(done.id) && !ids.includes(running.id) && !ids.includes(foreign.id));
+  assert.equal(sav.requests.filter((r: { worksiteId: string }) => r.worksiteId === done.id).length, 1);
+});

@@ -4,7 +4,7 @@ import { UI_LANGUAGES, isUiLocale } from '@/lib/ui-language';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { portalApi, usePortal } from '@/lib/portal';
-import { LayoutGrid, Building2, Wrench, FileText, CalendarDays, FolderOpen, MessageSquare, Menu, X, LogOut, KeyRound, type LucideIcon } from 'lucide-react';
+import { LayoutGrid, Building2, Wrench, FileText, CalendarDays, FolderOpen, MessageSquare, Menu, X, LogOut, KeyRound, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 /** Émis par la messagerie quand une conversation vient d'être lue : le compteur se met à jour tout de suite. */
 export const PORTAL_READ_EVENT = 'jjd-portal-read';
@@ -19,6 +19,7 @@ const NAV: NavItem[] = [
   // particulier avec son propre projet en direct n'en a pas besoin (comme la maquette).
   { href: '/portail/immeubles', label: 'Immeubles & projets', ic: Building2, portfolio: true },
   { href: '/portail/interventions', label: 'Interventions', ic: Wrench },
+  { href: '/portail/sav', label: 'Service après-vente', ic: ShieldCheck },
   { href: '/portail/devis', label: 'Devis', ic: FileText, full: true },
   { href: '/portail/planning', label: 'Planning', ic: CalendarDays, portfolio: true },
   { href: '/portail/documents', label: 'Documents', ic: FolderOpen, full: true },

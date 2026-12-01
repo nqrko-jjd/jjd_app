@@ -7,6 +7,7 @@ import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
 import { MessageSquare } from 'lucide-react';
+import { SavCard } from '../../sav-parts';
 import { Gallery, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
 interface Data {
@@ -93,6 +94,8 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
 
         <div className="eyebrow" style={{ color: 'var(--p-ink-3)' }}>INTERVENTION {w.ref}{w.address ? ` · ${w.address}` : ''}</div>
         <h1 style={{ margin: '0.3rem 0 1.2rem' }}>{w.title}</h1>
+
+        <SavCard worksiteId={w.id} />
 
         <Link href={`/portail/messages?chantier=${w.id}`} className="p-newmsg p-chat-cta">
           <span className="ic"><MessageSquare size={22} /></span>

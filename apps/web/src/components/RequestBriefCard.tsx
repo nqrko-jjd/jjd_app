@@ -2,6 +2,7 @@
 import { REQUEST_GOALS, REQUEST_ROLES, REQUEST_LOCATIONS, type RequestBrief } from '@jjd/shared';
 export function RequestBriefCard({ brief }: { brief: RequestBrief }) {
   return <div className="request-brief">
+    {brief.sav && <section><h3>Service après-vente</h3><p><a href={`/app/chantiers/${brief.sav.worksiteId}`}><strong>{brief.sav.ref}</strong> · {brief.sav.title} — ouvrir le chantier</a></p></section>}
     {brief.newBuilding && <section><h3>Nouvel immeuble à enregistrer</h3><p>{brief.newBuilding.name && <><strong>{brief.newBuilding.name}</strong> · </>}{brief.newBuilding.address}</p></section>}
     {!!brief.units?.length && <section><h3>Appartements et zones</h3>{brief.units.map((u, i) => <p key={i}><strong>{u.label}</strong> · {REQUEST_LOCATIONS[u.purpose]}</p>)}</section>}
     {!!brief.contacts?.length && <section><h3>Personnes à joindre</h3>{brief.contacts.map((c, i) => <div className="request-person" key={i}><strong>{c.name}</strong><span>{REQUEST_ROLES[c.role]}{c.unitLabel ? ` · ${c.unitLabel}` : ''}</span>{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}{c.phone2 && <a href={`tel:${c.phone2}`}>{c.phone2}</a>}{c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}</div>)}</section>}

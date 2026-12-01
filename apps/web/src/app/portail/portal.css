@@ -714,3 +714,30 @@
   .p-chat-open { width: 40px; height: 40px; min-height: 40px; padding: 0; justify-content: center; flex-shrink: 0; }
   .p-chat-open span { display: none; }
 }
+
+/* ---------------------------------------------------------------- service après-vente */
+.p-sav { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 18px; background: linear-gradient(115deg, var(--p-green-600), var(--p-green-900)); color: #fff; margin-bottom: 1.1rem; }
+.p-body > .p-sav { margin-bottom: 0; }
+.p-sav .ic { width: 48px; height: 48px; border-radius: 14px; background: #ffffff1a; color: var(--p-gold); display: grid; place-items: center; flex-shrink: 0; }
+.p-sav .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.p-sav .txt strong { font-size: 1.05rem; }
+.p-sav .txt span { font-size: .86rem; color: #ffffffc7; line-height: 1.5; }
+.p-sav .go { background: var(--p-gold); color: #231a08; border: 0; border-radius: 12px; padding: .8rem 1.15rem; font: inherit; font-weight: 800; font-size: .86rem; white-space: nowrap; cursor: pointer; }
+.p-sav-list { margin-top: 12px; border-top: 1px solid #ffffff26; padding-top: 10px; display: grid; gap: 6px; font-size: .82rem; color: #ffffffd9; }
+@media (max-width: 640px) { .p-sav { flex-wrap: wrap; } .p-sav .go { width: 100%; text-align: center; } }
+.p-sav-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--p-line); }
+.p-sav-row:first-of-type { border-top: 0; }
+.p-sav-row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.p-sav-row .body strong { font-size: .92rem; line-height: 1.4; }
+.p-sav-row .body span { font-size: .8rem; color: var(--p-ink-2); }
+.p-sav-row .p-btn-primary { white-space: nowrap; }
+@media (max-width: 560px) { .p-sav-row { flex-wrap: wrap; } .p-sav-row .p-btn-primary { width: 100%; justify-content: center; } }
+.p-sav-form { max-width: 640px; }
+.p-sav-form .p-input, .p-sav-form .p-textarea { font-size: 16px; }
+.p-sav-urg { display: flex; flex-wrap: wrap; gap: 8px; }
+.p-sav-urg button { border: 1px solid var(--p-line); background: var(--p-surface); color: var(--p-ink); border-radius: 12px; padding: .7rem 1rem; font: inherit; font-size: .86rem; font-weight: 700; cursor: pointer; }
+.p-sav-urg button.on { background: var(--p-green); border-color: var(--p-green); color: #fff; }
+.p-sav-photos { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.p-sav-photos figure { position: relative; margin: 0; }
+.p-sav-photos img { width: 76px; height: 76px; object-fit: cover; border-radius: 10px; display: block; }
+.p-sav-photos figure button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 999px; border: 0; background: var(--p-ink); color: #fff; cursor: pointer; display: grid; place-items: center; }

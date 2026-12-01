@@ -8,6 +8,7 @@ import { portalDownload, usePortalApi, usePortalGuard } from '@/lib/portal';
 import { BuildingArt, PayModal, Phases, Ring, STAGES, TodoList, Tracker, visitLabel, type Phase, type Todo } from '../parts';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/States';
 import { PortalShell } from '../PortalShell';
+import { SavBanner } from '../sav-parts';
 
 interface Dash {
   greeting: { name: string; isSyndic: boolean; access: 'full' | 'limited' };
@@ -122,6 +123,8 @@ export default function PortalDashboard() {
               )}
             </div>
           </div>}
+
+          <SavBanner />
 
           {/* À faire de votre côté : une ligne, une action (devis à lire et valider, facture à payer, signalement à traiter) */}
           {!resident && (

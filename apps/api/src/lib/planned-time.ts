@@ -110,10 +110,12 @@ export async function plannedProposals(fromDay: string, toDay: string, opts: { m
     // déjà traitée par une proposition précédente (validée, ou « n'a pas travaillé ») : on ne la repropose pas
     if (mine.some((x) => x.planningEventId && g.eventIds.includes(x.planningEventId))) continue;
     const net = netHours(g.raw);
+    // compteur raté (moins d'1 h) ou oublié (plus de 14 h) : ne compte pas comme une journée pointée, le bureau tranche
+    const realDay = (x: { status: string; hours: number | null }) => x.status === 'running' || (x.hours != null && x.hours >= 1 && x.hours <= 14);
     // l'ouvrier a pointé lui-même ce jour-là (appli ou saisie) : son pointage fait foi, même s'il l'a fait sur un autre chantier
     // que celui prévu — la proposition du planning ne doit jamais s'y ajouter (sinon heures comptées deux fois)
-    const live = mine.find((x) => x.worksiteId === g.worksiteId && x.status !== 'rejected')
-      ?? mine.find((x) => x.status !== 'rejected' && x.source !== 'planning');
+    const live = mine.find((x) => x.worksiteId === g.worksiteId && x.status !== 'rejected' && (x.source === 'planning' || realDay(x)))
+      ?? mine.find((x) => x.status !== 'rejected' && x.source !== 'planning' && realDay(x));
     out.push({
       key: g.key, date: g.date, personId: g.personId, personName: g.personName, photoThumbUrl: g.photoThumbUrl,
       worksiteId: g.worksiteId, worksiteRef: g.worksiteRef, worksiteTitle: g.worksiteTitle, managerId: g.managerId,

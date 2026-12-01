@@ -94,7 +94,6 @@ timesheetRouter.post(
       },
     });
     if (entry.worksiteId) await refreshWorksiteStatus(entry.worksiteId, 'timesheet'); // premier pointage : le chantier passe « En cours »
-    await supersedePlanning(personId, entry.startedAt ?? new Date());
     res.status(201).json({ entry, geoFlag, geoDistance, geoInit });
   }),
 );
@@ -128,6 +127,7 @@ timesheetRouter.post(
         status: 'submitted',
       },
     });
+    if (hours >= 1 && hours <= 14) await supersedePlanning(entry.personId, started);
     res.json({ entry });
   }),
 );
@@ -340,8 +340,9 @@ timesheetRouter.post(
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** L'ouvrier pointe lui-même dans l'appli : un pointage « d'après le planning » déjà validé pour ce jour-là est écarté
- *  (le pointage de l'appli fait foi), sinon la journée serait payée deux fois. */
+/** L'ouvrier a pointé une vraie journée dans l'appli (entre 1 h et 14 h) : un pointage « d'après le planning » déjà validé
+ *  pour ce jour-là est écarté (le pointage de l'appli fait foi), sinon la journée serait payée deux fois.
+ *  Un compteur raté (0 h) ou oublié (plusieurs jours) ne remplace rien : le bureau tranche. */
 async function supersedePlanning(personId: string, at: Date) {
   const day = brusselsDay(at);
   await prisma.timeEntry.updateMany({

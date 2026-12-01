@@ -97,7 +97,9 @@ export default function PortalQuote({ params }: { params: Promise<{ id: string }
           </div>
           {q.intro && <p className="p-qintro">{q.intro}</p>}
 
-          <table className="p-qlines">
+          {!q.lines.length ? (
+            <p className="p-note" style={{ margin: '1rem 0' }}>Le détail ligne par ligne de ce devis se trouve dans le PDF ci-dessus.</p>
+          ) : <table className="p-qlines">
             <thead><tr><th>Description</th><th className="r hide-sm">Quantité</th><th className="r hide-sm">Prix unitaire</th><th className="r">Total HTVA</th></tr></thead>
             <tbody>
               {q.lines.map((l) => {
@@ -114,7 +116,7 @@ export default function PortalQuote({ params }: { params: Promise<{ id: string }
                 );
               })}
             </tbody>
-          </table>
+          </table>}
           <div className="p-qtot">
             <div><span>Total HTVA</span><span>{eur(q.totalHt)}</span></div>
             <div><span>TVA {vatRates.length === 1 ? `${Math.round(vatRates[0]! * 100)} %` : ''}</span><span>{eur(q.totalVat)}</span></div>

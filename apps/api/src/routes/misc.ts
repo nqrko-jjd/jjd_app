@@ -5,7 +5,7 @@ import {
 } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { asyncHandler } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 import { bureauDashboard } from '../lib/dashboard.js';
 import { scopeStore } from '../lib/entity-scope.js';
 
@@ -37,7 +37,7 @@ metaRouter.get(
 
 metaRouter.get(
   '/categories',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (_req, res) => {
     const items = await prisma.category.findMany({ orderBy: { code: 'asc' } });
     res.json({ items });
@@ -47,7 +47,7 @@ metaRouter.get(
 /** Listes courtes pour les <select> des formulaires. */
 metaRouter.get(
   '/pickers',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (_req, res) => {
     const [clients, buildings, people, worksites, syndics, promoters] = await Promise.all([
       prisma.contact.findMany({ where: { OR: [{ type: 'client' }, { type: 'both' }] }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),

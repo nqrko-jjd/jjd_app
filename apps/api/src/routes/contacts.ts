@@ -1,4 +1,5 @@
 import { supplierAccounts } from '../lib/supplier-account.js';
+import { salesView } from '../lib/sales-view.js';
 import { supplierPallets, palletsOverview } from '../lib/pallets.js';
 import { allocationSnapshot } from '../lib/bank-allocation.js';
 import { purchaseRemaining } from '../lib/payment-tolerance.js';
@@ -8,7 +9,7 @@ import { prisma } from '../db.js';
 import { clientAccount } from '../lib/client-account.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE, hashPassword } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, hashPassword, SALES } from '../lib/auth.js';
 import { lookupBelgianVat } from '../lib/vies.js';
 import { attachPhotoRoutes } from '../lib/photo-upload.js';
 import { withQuotedFromDocuments } from '../lib/worksite-margin.js';
@@ -20,6 +21,7 @@ const isPaidStr = (s: string | null) =>
   (s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').trim() === 'paye';
 
 export const contactsRouter = Router();
+contactsRouter.use(salesView); // commercial(e) : ni factures, ni marges, ni achats, ni heures
 attachPhotoRoutes(contactsRouter, (id, data) => prisma.contact.update({ where: { id }, data }));
 
 /** Un contact de catégorie "Syndic" doit être relié à une fiche `Syndic` — la table à part
@@ -97,7 +99,7 @@ contactsRouter.post(
 
 contactsRouter.get(
   '/vat-lookup',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const vat = String(req.query.vat ?? '').trim();
     if (!vat) throw new HttpError(422, 'N° de TVA requis');
@@ -114,7 +116,7 @@ function personMatch(q: string) {
 
 contactsRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { type, kind, q: qRaw, page: pageStr, pageSize: pageSizeStr } = req.query as Record<string, string>;
     // insensible à la casse ET aux accents (SQLite ne fait le repli que sur l'ASCII)
@@ -155,7 +157,7 @@ contactsRouter.get(
 
 contactsRouter.get(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const found = await prisma.contact.findUnique({
       where: { id: req.params.id },
@@ -256,7 +258,7 @@ contactsRouter.get(
 
 contactsRouter.post(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { buildingId, ...data } = contactInput.parse(req.body);
     const syndicId = data.kind === 'syndic' && !data.syndicId ? await linkSyndic(data.name) : data.syndicId ?? null;
@@ -311,7 +313,7 @@ contactsRouter.post(
 
 contactsRouter.patch(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { buildingId, ...data } = contactInput.partial().parse(req.body);
     const existing = await prisma.contact.findUnique({ where: { id: req.params.id }, select: { kind: true, syndicId: true, promoterId: true, name: true } });
@@ -374,7 +376,7 @@ contactsRouter.delete(
 
 contactsRouter.post(
   '/:id/persons',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = contactPersonInput.parse(req.body);
     const count = await prisma.contactPerson.count({ where: { contactId: req.params.id } });
@@ -387,7 +389,7 @@ contactsRouter.post(
 
 contactsRouter.patch(
   '/:id/persons/:pid',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = contactPersonInput.partial().parse(req.body);
     const person = await prisma.contactPerson.update({

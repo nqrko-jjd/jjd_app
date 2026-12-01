@@ -85,6 +85,7 @@ async function main() {
     people.push({ id: p.id, name: first, rate });
   }
   const office = await prisma.person.create({ data: { firstName: 'Nathalie', lastName: 'Dubois', displayName: 'Nathalie', normalizedName: 'nathalie dubois', role: 'office', active: true, source: S } });
+  const sales = await prisma.person.create({ data: { firstName: 'Léa', lastName: 'Lambert', displayName: 'Léa', normalizedName: 'lea lambert', role: 'sales', phone: '+32 470 11 22 33', languages: ['fr', 'nl', 'en'], active: true, payoutPerDay: 180, source: S } });
 
   // ------------------------------------------------------------------------------------------- flotte
   const fleet = [
@@ -165,6 +166,7 @@ async function main() {
     { email: 'bureau@demo.jjd-consult.be', role: 'office', locale: 'fr', personId: office.id },
     { email: 'office.nl@demo.jjd-consult.be', role: 'office', locale: 'nl' },
     { email: 'office.en@demo.jjd-consult.be', role: 'office', locale: 'en' },
+    { email: 'commercial@demo.jjd-consult.be', role: 'sales', locale: 'fr', personId: sales.id },
     { email: 'chef@demo.jjd-consult.be', role: 'foreman', locale: 'fr', ...marcUser },
     { email: 'ouvrier@demo.jjd-consult.be', role: 'worker', locale: 'fr', personId: people[2]!.id },
     // portail client

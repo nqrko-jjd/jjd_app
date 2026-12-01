@@ -5,6 +5,8 @@ import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
+import { TeamDirectory } from '@/components/TeamDirectory';
 import { api } from '@/lib/api';
 import { PageHead, Money, Avatar, Kpi } from '@/lib/ui';
 import { FormModal } from '@/components/FormModal';
@@ -50,7 +52,12 @@ function specialtyLabel(p: Person) {
 
 type DayStatus = 'available' | 'assigned' | 'unavailable';
 
-export default function EquipePage() {
+export default function EquipeRoute() {
+  const { user } = useAuth();
+  return user?.role === 'sales' ? <TeamDirectory /> : <EquipePage />;
+}
+
+function EquipePage() {
   return (
     <Suspense fallback={<SkeletonRows />}>
       <EquipeInner />

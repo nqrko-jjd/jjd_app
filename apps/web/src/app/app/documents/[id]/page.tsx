@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, apiDownload } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
 import { formatEur, formatDateBE } from '@/lib/ui';
 import { DocStatusBadge, DOC_KIND_LABEL, addressLines, clientIdLabel, type DocFull, type DocLine } from '@/lib/doc-ui';
 import { ContactPicker } from '@/components/ContactPicker';
@@ -50,6 +51,8 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
   const { id } = use(params);
   const router = useRouter();
   const { data, reload } = useApi<{ document: DocFull }>(`/api/documents/${id}`);
+  // commercial(e) : le devis sans prix d'achat ni marge, sans préparation de chantier (cahier des charges, achats, tâches)
+  const isSales = useAuth().user?.role === 'sales';
   const { data: pick } = useApi<Picker>('/api/meta/pickers');
 
   const [doc, setDoc] = useState<DocFull | null>(null);
@@ -97,8 +100,8 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
   const [showCost, setShowCost] = useState(false);
   const [openDesc, setOpenDesc] = useState<Set<number>>(new Set());
   // cahier des charges déjà généré depuis ce devis ?
-  const { data: cdcList } = useApi<{ items: { id: string }[] }>(`/api/cdc?quoteId=${id}`);
-  const { data: plList } = useApi<{ items: { id: string }[] }>(`/api/purchase-lists?quoteId=${id}`);
+  const { data: cdcList } = useApi<{ items: { id: string }[] }>(isSales ? null : `/api/cdc?quoteId=${id}`);
+  const { data: plList } = useApi<{ items: { id: string }[] }>(isSales ? null : `/api/purchase-lists?quoteId=${id}`);
   const { data: peppol } = useApi<{ enabled: boolean }>('/api/settings/peppol');
   const { data: mailCfg } = useApi<{ enabled: boolean }>('/api/settings/email');
   const { data: lib } = useApi<{ items: { id: string; label: string; unit: string | null; unitPriceHt: number; vatRate: number; purchasePriceHt?: number | null }[] }>(
@@ -491,7 +494,7 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
               <label className="row" style={{ marginLeft: 'auto', gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-2)' }}>
                 <input type="checkbox" checked={showDiscount} onChange={(e) => setShowDiscount(e.target.checked)} /> Remises
               </label>
-              {doc.kind === 'quote' && <label className="row" style={{ gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-2)' }} title="Saisissez le prix d'achat de chaque ligne pour connaître la marge prévue du devis">
+              {doc.kind === 'quote' && !isSales && <label className="row" style={{ gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-2)' }} title="Saisissez le prix d'achat de chaque ligne pour connaître la marge prévue du devis">
                 <input type="checkbox" checked={showCost} onChange={(e) => setShowCost(e.target.checked)} /> Prix d’achat (marge)
               </label>}
             </div>
@@ -661,7 +664,7 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
             <div id="document-delivery-content" hidden={!deliveryOpen}><DocumentDelivery doc={doc} busy={!!busy} onExternal={() => act('/send', { confirmedExternal: true })} onError={setMsg} emailEnabled={!!mailCfg?.enabled} onEmail={(m) => act('/email', m)} peppolEnabled={!!peppol?.enabled} onPeppol={() => act('/send', { peppol: true })} onPeppolRefresh={() => act('/peppol/refresh', {})} /></div>
           </section>
 
-          {isQuote && <details className="doc-tools doc-card"><summary><BookOpen size={18}/><span><strong>Préparer le chantier</strong><small>Cahier des charges, planning, achats et tâches</small></span><ChevronDown size={17}/></summary><div className="doc-tool-actions">              {isQuote && doc.worksite && (
+          {isQuote && !isSales && <details className="doc-tools doc-card"><summary><BookOpen size={18}/><span><strong>Préparer le chantier</strong><small>Cahier des charges, planning, achats et tâches</small></span><ChevronDown size={17}/></summary><div className="doc-tool-actions">              {isQuote && doc.worksite && (
                 <button className="btn" disabled={!!busy} onClick={() => setTasksModal(true)}><ListChecks size={18}/>Créer les tâches</button>
               )}
               {isQuote && (

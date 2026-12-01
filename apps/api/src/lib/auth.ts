@@ -88,6 +88,9 @@ export function requirePartner(req: Request, _res: Response, next: NextFunction)
 
 export const STAFF: Role[] = ['admin', 'office', 'foreman', 'worker'];
 export const OFFICE: Role[] = ['admin', 'office'];
+/** Commercial(e) : pipeline, devis, clients/immeubles/chantiers (sans marges ni factures), équipe sans paie ni horaires, ses propres heures.
+ *  Rôle volontairement absent de STAFF et OFFICE : chaque route qui lui est ouverte l'ajoute explicitement. */
+export const SALES: Role = 'sales';
 /** Le magasinier n'est volontairement PAS dans STAFF (qui donne accès aux chantiers, messages, etc.) :
  *  ses droits se limitent au stock, aux préparations/réceptions et au parc d'outillage. */
 export const STOCK_READ: Role[] = ['admin', 'office', 'foreman', 'worker', 'storekeeper'];

@@ -6,7 +6,7 @@ import { api, setToken } from './api';
 export interface SessionUser {
   id: string;
   email: string;
-  role: 'admin' | 'office' | 'foreman' | 'worker' | 'storekeeper' | 'client';
+  role: 'admin' | 'office' | 'foreman' | 'worker' | 'storekeeper' | 'sales' | 'client';
   isPartner: boolean;
   entityScope?: string | null;
   locale: string;

@@ -2,14 +2,14 @@ import { Router } from 'express';
 import { crmOpportunityInput, CRM_STAGES } from '@jjd/shared';
 import { prisma, nextWorksiteRef } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 
 export const crmRouter = Router();
 
 /** Pipeline groupé par étape (vue kanban). */
 crmRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (_req, res) => {
     const opps = await prisma.crmOpportunity.findMany({
       where: { stage: { notIn: ['won', 'lost'] } },
@@ -32,7 +32,7 @@ crmRouter.get(
 
 crmRouter.get(
   '/closed',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { stage } = req.query as Record<string, string>;
     const items = await prisma.crmOpportunity.findMany({
@@ -47,7 +47,7 @@ crmRouter.get(
 
 crmRouter.post(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     // les photos d'une demande se déposent uniquement via le parcours portail
     // (POST /api/portal/requests) — jamais recréées/écrasées depuis cette route bureau
@@ -61,7 +61,7 @@ crmRouter.post(
 
 crmRouter.patch(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { photos: _photos, ...data } = crmOpportunityInput.partial().parse(req.body);
     const opp = await prisma.crmOpportunity.update({ where: { id: req.params.id }, data });
@@ -72,7 +72,7 @@ crmRouter.patch(
 /** Transforme une opportunité gagnée en chantier. */
 crmRouter.post(
   '/:id/win',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const opp = await prisma.crmOpportunity.findUnique({ where: { id: req.params.id } });
     if (!opp) throw new HttpError(404, 'Opportunité introuvable');

@@ -10,7 +10,7 @@ import {
 import { prisma } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE, hashPassword } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, hashPassword, SALES } from '../lib/auth.js';
 import { parseNewLogin, newSecret, accountLogin } from '../lib/accounts.js';
 import { attachPhotoRoutes } from '../lib/photo-upload.js';
 import { storeFile, UPLOADS_DIR } from '../lib/media.js';
@@ -50,6 +50,20 @@ peopleRouter.use((req, res, next) => {
   res.json = ((body: unknown) => json(stripPay(body))) as typeof res.json;
   next();
 });
+/** Commercial(e) : l'équipe se résume à qui fait quoi (nom, photo, fonction, spécialités, langues, contact pro) —
+ *  ni paie, ni heures, ni pièces d'identité, ni adresse privée. Sa propre fiche reste complète. */
+const PUBLIC_PERSON_KEYS = ['id', 'firstName', 'lastName', 'displayName', 'role', 'contractType', 'phone', 'email', 'languages', 'specialties', 'active', 'photoUrl', 'photoThumbUrl'] as const;
+const publicPerson = (p: Record<string, unknown>) => Object.fromEntries(PUBLIC_PERSON_KEYS.filter((k) => k in p).map((k) => [k, p[k]]));
+peopleRouter.use((req, res, next) => {
+  if (req.method !== 'GET' || req.user?.role !== 'sales') return next();
+  const own = req.path.split('/')[1];
+  if (own && own === req.user.personId) return next();
+  const json = res.json.bind(res);
+  res.json = ((body: { items?: Record<string, unknown>[]; person?: Record<string, unknown> }) =>
+    json(body?.items ? { items: body.items.map(publicPerson) } : body?.person ? { person: publicPerson(body.person) } : {})) as typeof res.json;
+  next();
+});
+
 /** Gains et pièces d'identité : bureau, ou la personne elle-même. */
 const officeOrSelf: RequestHandler = (req, res, next) => {
   const role = req.user?.role;
@@ -59,7 +73,7 @@ const officeOrSelf: RequestHandler = (req, res, next) => {
 
 peopleRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { role, active, q: qRaw } = req.query as Record<string, string>;
     const q = qRaw?.toLowerCase();
@@ -167,7 +181,7 @@ peopleRouter.get(
 
 peopleRouter.get(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const person = await prisma.person.findUnique({
       where: { id: req.params.id },
@@ -355,7 +369,7 @@ peopleRouter.post(
       data: {
         email,
         passwordHash: await hashPassword(password),
-        role: person.role === 'foreman' ? 'foreman' : person.role === 'office' ? 'office' : 'worker',
+        role: person.role === 'foreman' ? 'foreman' : person.role === 'office' ? 'office' : person.role === 'sales' ? 'sales' : 'worker',
         personId: person.id,
       },
     });

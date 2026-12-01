@@ -53,7 +53,7 @@ jobs:
             export DEMO_PASSWORD
             PROD="$(pwd)"
             # La démo se construit dans sa propre copie du code : on peut y montrer une branche sans toucher à la production.
-            SRC="$PROD-demo-src"
+            SRC="$HOME/jjd-demo-src" # dossier personnel de l'utilisateur de déploiement (pas de droit d'écriture dans /opt)
             [ -d "$SRC/.git" ] || git clone -q "$(git remote get-url origin)" "$SRC"
             BRANCHE="${BRANCHE:-main}"
             case "$BRANCHE" in *[!A-Za-z0-9._/-]*) echo "Nom de branche invalide"; exit 1;; esac

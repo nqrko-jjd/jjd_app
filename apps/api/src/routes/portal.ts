@@ -19,7 +19,7 @@ import { insensitive } from '../lib/search.js';
 import { env } from '../env.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
-import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
+import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, demoShortcutAllowed, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
 import { getCompany } from '../lib/documents.js';
@@ -130,7 +130,7 @@ portalRouter.post(
       );
       // raccourci de connexion : en dev, ou pour les comptes de démonstration
       // (jamais pour un vrai client — eux reçoivent le lien par e-mail).
-      if (process.env.NODE_ENV !== 'production' || email.endsWith('@portail.demo')) devToken = token;
+      if (process.env.NODE_ENV !== 'production' || demoShortcutAllowed(email)) devToken = token;
     }
     res.json({ ok: true, devToken });
   }),
@@ -183,7 +183,7 @@ portalRouter.post(
         `Bonjour,\n\nVotre code de connexion JJD : ${code} (valable 10 minutes).\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message.\n\nJJD Consult`,
       );
       // comptes de démonstration uniquement (pas de vraie boîte mail), même en production
-      if (email.endsWith('@portail.demo')) devCode = code;
+      if (demoShortcutAllowed(email)) devCode = code;
     }
     res.json({ ok: true, devCode });
   }),

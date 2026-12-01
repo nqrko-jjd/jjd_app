@@ -2,13 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, OFFICE } from '../lib/auth.js';
+import { requireAuth, OFFICE, SALES } from '../lib/auth.js';
 import { latestSignatureForDocument, revokeSignature, publicSignatureView, publicSignaturePdf, signQuote, declineQuote } from '../lib/quote-sign.js';
 
 /** Côté bureau : état de la signature d'un devis, annulation d'un lien en attente. */
 export const quoteSignRouter = Router();
 
-quoteSignRouter.get('/document/:documentId', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteSignRouter.get('/document/:documentId', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   res.json({ signature: await latestSignatureForDocument(req.params.documentId!) });
 }));
 

@@ -6,7 +6,7 @@
 
 /* ------------------------------------------------------------------ Rôles */
 
-export const ROLES = ['admin', 'office', 'foreman', 'worker', 'storekeeper', 'client'] as const;
+export const ROLES = ['admin', 'office', 'foreman', 'worker', 'storekeeper', 'sales', 'client'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -15,11 +15,12 @@ export const ROLE_LABEL: Record<Role, string> = {
   foreman: 'Chef de chantier',
   worker: 'Ouvrier',
   storekeeper: 'Magasinier',
+  sales: 'Commercial',
   client: 'Client',
 };
 
 /** Accès « interne » (tout sauf le client). */
-export const INTERNAL_ROLES: Role[] = ['admin', 'office', 'foreman', 'worker', 'storekeeper'];
+export const INTERNAL_ROLES: Role[] = ['admin', 'office', 'foreman', 'worker', 'storekeeper', 'sales'];
 
 /* ---------------------------------------------------- Fonction (fiche ouvrier) */
 /**
@@ -29,7 +30,7 @@ export const INTERNAL_ROLES: Role[] = ['admin', 'office', 'foreman', 'worker', '
  * chef de chantier à la création (routes/people.ts, POST /:id/account) ;
  * les 3 autres valeurs restent de simples ouvriers côté accès.
  */
-export const PERSON_ROLES = ['foreman', 'team_leader', 'qualified_worker', 'worker', 'manager', 'office'] as const;
+export const PERSON_ROLES = ['foreman', 'team_leader', 'qualified_worker', 'worker', 'manager', 'office', 'sales'] as const;
 export type PersonRole = (typeof PERSON_ROLES)[number];
 
 export const PERSON_ROLE_LABEL: Record<PersonRole, string> = {
@@ -39,6 +40,7 @@ export const PERSON_ROLE_LABEL: Record<PersonRole, string> = {
   worker: 'Ouvrier',
   manager: 'Gestionnaire de chantier',
   office: 'Bureau',
+  sales: 'Commercial(e)',
 };
 
 /**
@@ -57,7 +59,7 @@ export const WORKFORCE_CATEGORY_LABEL: Record<WorkforceCategory, string> = {
 };
 export function workforceCategory(p: { role: string; contractType?: string | null }): WorkforceCategory {
   if (p.role === 'manager') return 'gestionnaire';
-  if (p.role === 'office') return 'bureau';
+  if (p.role === 'office' || p.role === 'sales') return 'bureau'; // commercial(e) : au bureau, pas dans l'effectif terrain
   if (p.contractType === 'subcontractor') return 'sous_traitant';
   return 'ouvrier';
 }

@@ -5,7 +5,7 @@ import multer from 'multer';
 import { timeEntryInput, timerStartInput, timerStopInput, round2, distanceMeters, DEFAULT_GEO_RADIUS, parseAmount, parseLooseDate } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 import { monthlyStatement, teamMonthlyStatement, workerStatementView, workerPayConfig, dayAmountByEntry } from '../lib/statement.js';
 import { plannedProposals, dayDate, type Proposal } from '../lib/planned-time.js';
 import { toCsv, readTableBuffer, pick } from '../lib/table-io.js';
@@ -24,7 +24,7 @@ function myPersonId(req: { user?: { personId: string | null } }): string {
 /** Le compteur en cours de l'ouvrier connecté (null si pas de fiche liée). */
 timesheetRouter.get(
   '/timer',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     if (!req.user?.personId) {
       res.json({ running: null, linked: false });
@@ -40,9 +40,10 @@ timesheetRouter.get(
 
 timesheetRouter.post(
   '/timer/start',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
-    const d = timerStartInput.parse(req.body);
+    // la commerciale pointe sa journée sans chantier (bureau, prospection, rendez-vous) ; un chantier reste possible
+    const d = (req.user!.role === 'sales' ? timerStartInput.partial({ worksiteId: true }) : timerStartInput).parse(req.body);
     const personId = myPersonId(req);
     // The existing primary key enforces idempotency, including concurrent
     // retries, without adding unique constraints to populated legacy rows.
@@ -54,7 +55,7 @@ timesheetRouter.post(
     const existing = await prisma.timeEntry.findFirst({ where: { personId, status: 'running' } });
     if (existing) throw new HttpError(409, 'Un compteur tourne déjà');
     const person = await prisma.person.findUnique({ where: { id: personId } });
-    const worksite = await prisma.worksite.findUnique({ where: { id: d.worksiteId }, select: { id: true, lat: true, lng: true } });
+    const worksite = d.worksiteId ? await prisma.worksite.findUnique({ where: { id: d.worksiteId }, select: { id: true, lat: true, lng: true } }) : null;
 
     // géolocalisation (mode souple : jamais bloquant, juste signalé)
     let geoDistance: number | null = null;
@@ -79,7 +80,7 @@ timesheetRouter.post(
         id: requestEntryId,
         personId,
         startRequestId: d.operationId,
-        worksiteId: d.worksiteId,
+        worksiteId: d.worksiteId || null,
         startedAt: d.startedAt ?? new Date(),
         date: d.startedAt ?? new Date(),
         task: d.task ?? null,
@@ -92,14 +93,14 @@ timesheetRouter.post(
         source: 'timer',
       },
     });
-    await refreshWorksiteStatus(entry.worksiteId, 'timesheet'); // premier pointage : le chantier passe « En cours »
+    if (entry.worksiteId) await refreshWorksiteStatus(entry.worksiteId, 'timesheet'); // premier pointage : le chantier passe « En cours »
     res.status(201).json({ entry, geoFlag, geoDistance, geoInit });
   }),
 );
 
 timesheetRouter.post(
   '/timer/stop',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const d = timerStopInput.parse(req.body);
     const personId = myPersonId(req);
@@ -133,7 +134,7 @@ timesheetRouter.post(
 /** Mes pointages (ouvrier) — sur une période. */
 timesheetRouter.get(
   '/mine',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     if (!req.user?.personId) {
       res.json({ items: [], linked: false });
@@ -150,7 +151,7 @@ timesheetRouter.get(
       take: 200,
     });
     // ouvrier / chef d'équipe : ni taux horaire ni montant « heures × taux » — le montant d'un jour presté est son tarif en main par jour
-    if (req.user.role === 'worker' || req.user.role === 'foreman') {
+    if (req.user.role === 'worker' || req.user.role === 'foreman' || req.user.role === 'sales') {
       const { dayAmount } = await workerPayConfig(req.user.personId);
       const perEntry = dayAmountByEntry(items, dayAmount);
       res.json({ items: items.map(({ rateUsed: _rate, ...e }) => ({ ...e, amount: perEntry.get(e.id) ?? null })) });
@@ -163,7 +164,7 @@ timesheetRouter.get(
 /** Saisie / correction manuelle (bureau, chef). */
 timesheetRouter.post(
   '/entries',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const d = timeEntryInput.parse(req.body);
     if (!['admin', 'office', 'foreman'].includes(req.user!.role)) {
@@ -587,7 +588,7 @@ export const statementsRouter = Router();
 
 statementsRouter.get(
   '/:personId',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const now = new Date();
     const year = Number(req.query.year ?? now.getFullYear());
@@ -595,10 +596,10 @@ statementsRouter.get(
     const stmt = await monthlyStatement(req.params.personId!, year, month);
     // un ouvrier ne voit que sa propre paie, et sous la forme « jours × tarif en main » (voir workerStatementView)
     const role = req.user?.role;
-    if (role === 'worker' || role === 'foreman') {
+    if (role === 'worker' || role === 'foreman' || role === 'sales') {
       const own = !!req.user?.personId && req.user.personId === req.params.personId;
       if (own) { res.json(await workerStatementView(stmt)); return; }
-      if (role === 'worker') throw new HttpError(403, 'Accès refusé.');
+      if (role !== 'foreman') throw new HttpError(403, 'Accès refusé.'); // ouvrier ou commercial(e) : seulement son propre décompte
     }
     res.json(stmt);
   }),

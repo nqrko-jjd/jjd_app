@@ -1,14 +1,16 @@
 import { Router } from 'express';
+import { salesView } from '../lib/sales-view.js';
 import { currentContact, contactSnapshot } from '../lib/linked-contact.js';
 import { buildingInput, buildingContactInput, buildingUnitInput, normalizeName } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE, hashPassword } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, hashPassword, SALES } from '../lib/auth.js';
 import { attachPhotoRoutes } from '../lib/photo-upload.js';
 import { withQuotedFromDocuments } from '../lib/worksite-margin.js';
 
 export const buildingsRouter = Router();
+buildingsRouter.use(salesView); // commercial(e) : ni factures, ni marges, ni achats, ni heures
 
 const ACP_KINDS = ['acp', 'developer'];
 
@@ -16,7 +18,7 @@ attachPhotoRoutes(buildingsRouter, (id, data) => prisma.contact.update({ where: 
 
 buildingsRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { q: qRaw, syndicId, promoterId } = req.query as Record<string, string>;
     const q = qRaw?.toLowerCase();
@@ -40,7 +42,7 @@ buildingsRouter.get(
 
 buildingsRouter.get(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const building = await prisma.contact.findUnique({
       where: { id: req.params.id },
@@ -73,7 +75,7 @@ buildingsRouter.get(
 
 buildingsRouter.post(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = buildingInput.parse(req.body);
     const building = await prisma.contact.create({
@@ -93,7 +95,7 @@ buildingsRouter.post(
 
 buildingsRouter.patch(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = buildingInput.partial().parse(req.body);
     const building = await prisma.contact.update({
@@ -184,7 +186,7 @@ buildingsRouter.delete(
 
 buildingsRouter.post(
   '/:id/contacts',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = await contactSnapshot(buildingContactInput.parse(req.body));
     const count = await prisma.buildingContact.count({ where: { acpId: req.params.id } });
@@ -206,7 +208,7 @@ buildingsRouter.post(
 
 buildingsRouter.patch(
   '/:id/contacts/:cid',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = await contactSnapshot(buildingContactInput.partial().parse(req.body));
     const contact = await prisma.buildingContact.update({

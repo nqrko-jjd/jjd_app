@@ -11,7 +11,8 @@ import { documentInput, documentBackfillInput, priceItemInput, DOC_KIND_LABEL } 
 import { prisma, nextCounter } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, OFFICE } from '../lib/auth.js';
+import { requireAuth, OFFICE, SALES } from '../lib/auth.js';
+import { salesView } from '../lib/sales-view.js';
 import { z } from 'zod';
 import { docInclude, buildLineRows, cloneLineRows, refreshDocTotals, issueDocument, getCompany, syncLedgerEntryForDocument, creditedTtc, partialCreditLines, applyCreditToParent, effectiveBillingAddress } from '../lib/documents.js';
 import { renderDocumentPdf } from '../lib/pdf.js';
@@ -30,6 +31,29 @@ import { nanoid as planId } from 'nanoid';
 import { DEPOSIT_TRIGGERS, computeMargin } from '@jjd/shared';
 
 export const documentsRouter = Router();
+documentsRouter.use(salesView);
+
+/** Commercial(e) : uniquement les DEVIS — ni factures, ni notes de crédit, ni paiements, ni exports. */
+documentsRouter.use(asyncHandler(async (req, _res, next) => {
+  if (req.user?.role !== 'sales') return next();
+  const id = req.path.split('/')[1];
+  if (!id) {
+    if (req.method === 'GET') { const qy = req.query as Record<string, unknown>; qy.kind = 'quote'; if (qy.dashboard && qy.dashboard !== 'quotes') delete qy.dashboard; return next(); }
+    if (req.method === 'POST' && (req.body?.kind ?? 'quote') === 'quote') { req.body = { ...req.body, kind: 'quote' }; return next(); }
+    throw new HttpError(403, 'Accès réservé aux devis.');
+  }
+  const doc = await prisma.document.findUnique({ where: { id }, select: { kind: true } });
+  if (doc && doc.kind !== 'quote') throw new HttpError(403, 'Accès réservé aux devis.');
+  // Le prix d'achat (costHt) lui est masqué : quand elle renvoie les lignes, on garde celui déjà enregistré
+  // pour ne pas effacer la rentabilité prévue du devis.
+  if (doc && req.method !== 'GET' && Array.isArray(req.body?.lines)) {
+    const old = await prisma.documentLine.findMany({ where: { documentId: id }, select: { label: true, description: true, priceItemId: true, costHt: true } });
+    const key = (l: { label?: unknown; description?: unknown; priceItemId?: unknown }) => `${l.priceItemId ?? ''}|${String(l.label ?? '').trim()}|${String(l.description ?? '').trim()}`;
+    const cost = new Map(old.filter((l) => l.costHt != null).map((l) => [key(l), l.costHt]));
+    req.body.lines = (req.body.lines as Record<string, unknown>[]).map((l) => (l && l.costHt == null && cost.has(key(l)) ? { ...l, costHt: cost.get(key(l)) } : l));
+  }
+  next();
+}));
 // Dérivé de UPLOADS_DIR (respecte process.env.UPLOADS_DIR en prod) plutôt que d'un chemin
 // relatif au fichier compilé — un ../.. relatif à dist/src/routes/ ne pointe pas au même
 // endroit qu'un ../.. relatif à src/routes/ en dev (bug qui a fait planter le PDF TrustUp
@@ -191,7 +215,7 @@ documentsRouter.post(
 
 documentsRouter.get(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { kind, status, q: qRaw, worksiteId, contactId, scope, page: pageStr, pageSize: pageSizeStr, sort, dir } = req.query as Record<string, string>;
     const q = qRaw?.toLowerCase();
@@ -216,6 +240,7 @@ documentsRouter.get(
       if (dashboard === 'receivable') where.status = { in: ['sent', 'partial', 'overdue'] };
       if (dashboard === 'quotes') where.status = 'sent';
     }
+    if (req.user!.role === 'sales') where.kind = 'quote'; // ceinture et bretelles : un(e) commercial(e) ne liste que des devis
     if (q) {
       where.OR = [
         { number: { contains: q, ...insensitive } },
@@ -267,7 +292,7 @@ documentsRouter.get(
  */
 documentsRouter.get(
   '/:id/checks',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const d = await prisma.document.findUnique({ where: { id: req.params.id }, include: { lines: true, contact: true, worksite: { select: { id: true } } } });
     if (!d) throw new HttpError(404, 'Document introuvable');
@@ -295,7 +320,7 @@ documentsRouter.get(
 
 documentsRouter.get(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const doc = await prisma.document.findUnique({ where: { id: req.params.id }, include: docInclude });
     if (!doc) throw new HttpError(404, 'Document introuvable');
@@ -386,7 +411,7 @@ documentsRouter.post(
 /** PDF du document (généré à la volée pour les documents JJD natifs). Authentifié, streamé inline. */
 documentsRouter.get(
   '/:id/pdf',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { buffer, filename } = await getDocPdfBuffer(req.params.id!);
     res.setHeader('Content-Type', 'application/pdf');
@@ -397,7 +422,7 @@ documentsRouter.get(
 
 documentsRouter.post(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = documentInput.parse(req.body);
     const seq = await nextCounter('doc:draft');
@@ -437,7 +462,7 @@ documentsRouter.post(
 
 documentsRouter.patch(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const existing = await prisma.document.findUnique({ where: { id: req.params.id } });
     if (!existing) throw new HttpError(404, 'Document introuvable');
@@ -555,7 +580,7 @@ documentsRouter.delete(
 
 documentsRouter.post(
   '/:id/issue',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const body = req.body as { issuedOn?: string; dueDays?: number };
     const doc = await issueDocument(req.params.id as string, {
@@ -577,7 +602,7 @@ documentsRouter.post(
 const duplicateInput = z.object({ kind: z.enum(['quote', 'invoice', 'deposit_invoice', 'credit_note']).optional() });
 documentsRouter.post(
   '/:id/duplicate',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const body = duplicateInput.parse(req.body ?? {});
     const src = await prisma.document.findUnique({ where: { id: req.params.id }, include: { lines: true } });
@@ -837,7 +862,7 @@ documentsRouter.post(
 
 documentsRouter.post(
   '/:id/status',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { status, reason } = req.body as { status: string; reason?: string };
     const doc = await prisma.document.findUnique({ where: { id: req.params.id } });
@@ -925,7 +950,7 @@ documentsRouter.post(
  */
 documentsRouter.post(
   '/:id/send',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     // Peppol : transmission réelle via le point d'accès (échoue sans rien marquer si la clé n'est pas installée ou si Peppol refuse)
     if (req.body?.peppol === true) { res.json(await sendViaPeppol(req.params.id!, req.user!.id)); return; }
@@ -956,7 +981,7 @@ documentsRouter.post(
 /** Destinataire, objet et texte proposés pour l'envoi par e-mail. */
 documentsRouter.get(
   '/:id/email/defaults',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const doc = await prisma.document.findUnique({ where: { id: req.params.id }, include: docInclude });
     if (!doc) throw new HttpError(404, 'Document introuvable');
@@ -998,7 +1023,7 @@ async function sendDocumentEmail(docId: string, input: z.infer<typeof emailInput
 
 documentsRouter.post(
   '/:id/email',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     res.json(await sendDocumentEmail(req.params.id as string, emailInput.parse(req.body), req.user!.id));
   }),
@@ -1072,7 +1097,7 @@ export const priceItemsRouter = Router();
 
 priceItemsRouter.get(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { q: qRaw, category } = req.query as Record<string, string>;
     const q = qRaw?.toLowerCase();

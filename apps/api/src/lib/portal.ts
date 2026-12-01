@@ -31,10 +31,17 @@ declare global {
   }
 }
 
-/** Les comptes « @portail.demo » (mot de passe et codes publics) n'ont leur place que dans l'espace de démonstration
- *  séparé (JJD_STORE_REVIEW). En production ils sont refusés partout : ils pouvaient ouvrir de vraies données clients. */
-export function demoPortalBlocked(email: string): boolean {
-  return process.env.NODE_ENV === 'production' && process.env.JJD_STORE_REVIEW !== '1' && /@portail\.demo$/i.test(email);
+/** Les comptes « @portail.demo » servent à David pour se mettre à la place d'un vrai client : ils se connectent
+ *  en production, mais UNIQUEMENT avec leur mot de passe (privé, régénéré depuis Paramètres › Utilisateurs).
+ *  Les raccourcis publics (code ou lien renvoyé directement dans la réponse) ne sont permis qu'hors production
+ *  ou dans l'espace de démonstration séparé (JJD_STORE_REVIEW) : ils ouvraient de vraies données clients à n'importe qui. */
+export function demoShortcutAllowed(email: string): boolean {
+  return /@portail\.demo$/i.test(email) && (process.env.NODE_ENV !== 'production' || process.env.JJD_STORE_REVIEW === '1');
+}
+
+/** Plus aucun compte n'est refusé à la connexion par mot de passe (voir demoShortcutAllowed). */
+export function demoPortalBlocked(_email: string): boolean {
+  return false;
 }
 
 export function signPortalToken(userId: string): string {

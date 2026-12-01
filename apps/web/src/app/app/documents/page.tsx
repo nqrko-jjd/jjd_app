@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
 import { api, apiBlobUrl, apiUpload } from '@/lib/api';
 import { PageHead, Money, formatEur, formatDateBE } from '@/lib/ui';
 import { DocStatusBadge, DOC_KIND_LABEL } from '@/lib/doc-ui';
@@ -64,6 +65,9 @@ const STATUS_BY_KIND: Record<string, string[]> = {
 
 function DocumentsInner() {
   const router = useRouter();
+  // la commerciale ne voit que les devis : pas de factures, notes de crédit ni chiffres d'encaissement
+  const isSales = useAuth().user?.role === 'sales';
+  const tabs = isSales ? TABS.filter((t) => t.key === 'quotes') : TABS;
   const sp = useSearchParams();
   const initialTab = TABS.find((t) => t.kind === sp.get('kind'))?.key ?? 'quotes';
   const [tab, setTab] = useState(initialTab);
@@ -104,7 +108,7 @@ function DocumentsInner() {
   params.set('page', String(page));
   params.set('pageSize', String(pageSize));
   const { data, loading, error, reload } = useApi<{ items: Row[]; page: number; pageSize: number; totalPages: number; totalCount: number }>(`/api/documents?${params}`);
-  const { data: dash } = useApi<{ kpis: { invoicedMonth: number; receivableAmount: number; overdueAmount: number; quotesPendingAmount: number } }>('/api/dashboard');
+  const { data: dash } = useApi<{ kpis: { invoicedMonth: number; receivableAmount: number; overdueAmount: number; quotesPendingAmount: number } }>(isSales ? null : '/api/dashboard');
   const ctx = useContextMenu<Row>();
   const statusOptions = active.kind ? (STATUS_BY_KIND[active.kind] ?? []) : [];
 
@@ -133,11 +137,11 @@ function DocumentsInner() {
       'separator',
       { label: 'Dupliquer', onClick: () => post(`/api/documents/${d.id}/duplicate`, {}, true) },
       ...(d.kind !== 'quote' ? [{ label: 'Dupliquer en devis', onClick: () => post(`/api/documents/${d.id}/duplicate`, { kind: 'quote' }, true) }] : []),
-      ...(d.kind !== 'invoice' ? [{ label: 'Dupliquer en facture', onClick: () => post(`/api/documents/${d.id}/duplicate`, { kind: 'invoice' }, true) }] : []),
+      ...(d.kind !== 'invoice' && !isSales ? [{ label: 'Dupliquer en facture', onClick: () => post(`/api/documents/${d.id}/duplicate`, { kind: 'invoice' }, true) }] : []),
       // une note de crédit sur une facture ÉMISE se fait depuis la facture (« Note de crédit… ») : lien, montant partiel, plafond
-      ...(d.kind === 'quote' ? [{ label: 'Dupliquer en note de crédit libre', onClick: () => post(`/api/documents/${d.id}/duplicate`, { kind: 'credit_note' }, true) }] : []),
-      ...(isQuote ? [{ label: 'Convertir en facture', onClick: () => post(`/api/documents/${d.id}/convert`, {}, true) }] : []),
-      ...(isQuote ? [{ label: 'Cahier des charges', onClick: async () => { try { const r = await api<{ cdc: { id: string } }>(`/api/cdc/from-quote/${d.id}`, { method: 'POST', body: {} }); router.push(`/app/cdc/${r.cdc.id}`); } catch (e) { alert((e as Error).message); } } }] : []),
+      ...(d.kind === 'quote' && !isSales ? [{ label: 'Dupliquer en note de crédit libre', onClick: () => post(`/api/documents/${d.id}/duplicate`, { kind: 'credit_note' }, true) }] : []),
+      ...(isQuote && !isSales ? [{ label: 'Convertir en facture', onClick: () => post(`/api/documents/${d.id}/convert`, {}, true) }] : []),
+      ...(isQuote && !isSales ? [{ label: 'Cahier des charges', onClick: async () => { try { const r = await api<{ cdc: { id: string } }>(`/api/cdc/from-quote/${d.id}`, { method: 'POST', body: {} }); router.push(`/app/cdc/${r.cdc.id}`); } catch (e) { alert((e as Error).message); } } }] : []),
       ...(isQuote ? [{ label: 'Facture d’acompte (%)…', onClick: () => router.push(`/app/documents/${d.id}?acompte=1`) }] : []),
       ...(isQuote && d.status === 'sent'
         ? [
@@ -261,11 +265,11 @@ function DocumentsInner() {
               hidden
               onChange={(e) => { const f = e.target.files?.[0]; if (f) setPendingImport(f); e.target.value = ''; }}
             />
-            <button className="btn" disabled={importing} onClick={() => importInputRef.current?.click()} title="Importer un PDF externe — client, chantier et montant pré-remplis quand c’est possible">
+            {!isSales && <button className="btn" disabled={importing} onClick={() => importInputRef.current?.click()} title="Importer un PDF externe — client, chantier et montant pré-remplis quand c’est possible">
               {importing ? 'Import…' : '⬆ Importer un PDF'}
-            </button>
-            <button className="btn" disabled={busy} onClick={() => create('quote')}>+ Devis</button>
-            <button className="btn primary" disabled={busy} onClick={() => create('invoice')}>+ Facture</button>
+            </button>}
+            <button className={isSales ? 'btn primary' : 'btn'} disabled={busy} onClick={() => create('quote')}>+ Devis</button>
+            {!isSales && <button className="btn primary" disabled={busy} onClick={() => create('invoice')}>+ Facture</button>}
           </div>
         }
       />
@@ -310,7 +314,7 @@ function DocumentsInner() {
 
       <div className="row list-filters" style={{ marginBottom: '1rem', gap: '0.4rem', flexWrap: 'wrap' }}>
         <div className="seg">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.key} className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); setStatus(''); setSelected(new Set()); if (dashboard) router.push(`/app/documents${t.kind ? `?kind=${t.kind}` : ''}`); }}>
               {t.label}{tab === t.key && data ? ` · ${data.totalCount}` : ''}
             </button>

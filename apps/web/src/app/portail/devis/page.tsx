@@ -55,13 +55,13 @@ export default function PortalQuotes() {
       {error ? <ErrorState message={error} onRetry={reload} /> : !items ? <SkeletonRows rows={4} height={96} /> : items.length === 0 && all && all.length > 0 ? <EmptyState icon={FileText} title={current === 'todo' ? 'Aucun devis à valider' : 'Aucun devis ici'} text={current === 'todo' ? 'Tout est à jour : aucun devis n’attend votre décision.' : 'Rien dans cette catégorie.'} /> : items.length === 0 ? <EmptyState icon={FileText} title="Aucun devis pour l’instant" text="Dès que JJD Consult vous envoie un devis, il apparaît ici et vous pouvez le valider ou le décliner." action={<Link href="/portail/demande" className="btn primary">Nouvelle demande</Link>} secondary={<Link href="/portail/interventions" className="btn">Voir les interventions</Link>} /> : (
         <div style={{ display: 'grid', gap: '0.8rem' }}>
           {items.map((q) => (
-            <div key={q.id} className="p-card p-card-pad">
+            <div key={q.id} className="p-card p-card-pad p-rise">
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.6rem' }}>
-                <span className="p-note" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{q.number}</span>
+                <span className="p-note">{q.number}</span>
                 <span className={`p-tag ${TONE[q.status] ?? 'grey'}`}>{LABEL[q.status] ?? q.status}</span>
               </div>
               <div style={{ marginTop: '0.35rem', fontWeight: 700 }}>
-                {q.worksiteId ? <Link href={`/portail/chantier/${q.worksiteId}`}>{q.title ?? 'Devis'}</Link> : (q.title ?? 'Devis')}
+                <Link href={`/portail/devis/${q.id}`}>{q.title ?? 'Devis'}</Link>
               </div>
               <div className="p-note" style={{ marginTop: '0.2rem' }}>
                 {q.building ?? q.worksiteRef ?? '—'} · reçu le {fdate(q.issuedOn)}
@@ -70,7 +70,7 @@ export default function PortalQuotes() {
                 <strong>{eur(q.totalHt)} HT</strong>
                 <div className="row" style={{ gap: '0.5rem' }}>
                   {q.hasPdf && <button className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={() => openPdf(q.id)}>PDF</button>}
-                  {q.status === 'sent' && q.worksiteId && <Link href={`/portail/chantier/${q.worksiteId}`} className="p-btn-primary p-btn-gold" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }}>Valider</Link>}
+                  <Link href={`/portail/devis/${q.id}`} className={q.status === 'sent' ? 'p-btn-primary p-btn-gold' : 'p-btn-line'} style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }}>{q.status === 'sent' ? 'Lire et valider' : 'Consulter'}</Link>
                 </div>
               </div>
             </div>

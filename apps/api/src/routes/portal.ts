@@ -19,9 +19,12 @@ import { insensitive } from '../lib/search.js';
 import { env } from '../env.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
-import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
+import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, demoShortcutAllowed, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
+import { getCompany } from '../lib/documents.js';
+import { renderEpcQrDataUrl, isValidBelgianIban } from '../lib/epc-qr.js';
+import { getDocPdfBuffer } from './documents.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -45,6 +48,41 @@ const prioLabel = (p: string) => WORKSITE_PRIORITY_LABEL[p as WorksitePriority] 
 const managerName = (m: { displayName: string | null; firstName: string } | null) =>
   m ? (m.displayName || m.firstName) : null;
 const mSel = { select: { displayName: true, firstName: true } } as const;
+
+/** Parcours vu par le client, en 5 étapes : 0 Demandée · 1 Devis · 2 Planifiée · 3 En cours · 4 Terminée (-1 = abandonné). */
+function clientStage(status: string): number {
+  if (status === 'lead' || status === 'quote_needed') return 0;
+  if (status === 'quote_sent') return 1;
+  if (status === 'to_plan' || status === 'scheduled') return 2;
+  if (status === 'in_progress' || status === 'on_hold') return 3;
+  if (status === 'done' || status === 'to_invoice' || status === 'invoiced' || status === 'closed') return 4;
+  return -1;
+}
+/** Avancement réel d'un chantier en cours : part des tâches terminées, sinon des journées planifiées déjà passées, sinon le repère du statut. */
+function realProgress(status: string, events: { startAt: Date; endAt: Date }[], tasks?: { done: number; total: number }): number {
+  const base = WORKSITE_PROGRESS_PCT[status as WorksiteStatus] ?? 0;
+  if (status !== 'in_progress') return base;
+  if (tasks && tasks.total > 0) return Math.max(10, Math.min(95, Math.round((tasks.done / tasks.total) * 100)));
+  if (events.length === 0) return base;
+  const now = Date.now();
+  const total = events.reduce((n, e) => n + Math.max(1, e.endAt.getTime() - e.startAt.getTime()), 0);
+  const done = events.reduce((n, e) => n + Math.max(0, Math.min(now, e.endAt.getTime()) - e.startAt.getTime()), 0);
+  return Math.max(10, Math.min(95, Math.round((done / total) * 100)));
+}
+const isInvoice = (k: string) => k === 'invoice' || k === 'deposit_invoice';
+
+/** Les étapes du chantier telles que le client peut les suivre : les phases (pas les tâches internes), faites / en cours / à venir. */
+async function clientPhases(worksiteId: string) {
+  const phases = await prisma.worksiteTaskPhase.findMany({ where: { worksiteId }, orderBy: { position: 'asc' }, include: { tasks: { select: { status: true, dueOn: true } } } });
+  let current = false;
+  return phases.filter((p) => p.tasks.length > 0).map((p) => {
+    const done = p.tasks.every((t) => t.status === 'done');
+    const started = p.tasks.some((t) => t.status !== 'todo');
+    const state: 'done' | 'current' | 'todo' = done ? 'done' : !current ? ((current = true), 'current') : 'todo';
+    const due = p.tasks.map((t) => t.dueOn?.getTime() ?? 0).filter(Boolean);
+    return { name: p.name, state, started, dueOn: due.length ? new Date(Math.max(...due)) : null };
+  });
+}
 
 // Court repère "et maintenant ?" affiché sous l'avancement, comme la maquette
 // ("Prochaine étape : contrôle des finitions") — dérivé du statut, pas d'un
@@ -92,7 +130,7 @@ portalRouter.post(
       );
       // raccourci de connexion : en dev, ou pour les comptes de démonstration
       // (jamais pour un vrai client — eux reçoivent le lien par e-mail).
-      if (process.env.NODE_ENV !== 'production' || email.endsWith('@portail.demo')) devToken = token;
+      if (process.env.NODE_ENV !== 'production' || demoShortcutAllowed(email)) devToken = token;
     }
     res.json({ ok: true, devToken });
   }),
@@ -145,7 +183,7 @@ portalRouter.post(
         `Bonjour,\n\nVotre code de connexion JJD : ${code} (valable 10 minutes).\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message.\n\nJJD Consult`,
       );
       // comptes de démonstration uniquement (pas de vraie boîte mail), même en production
-      if (email.endsWith('@portail.demo')) devCode = code;
+      if (demoShortcutAllowed(email)) devCode = code;
     }
     res.json({ ok: true, devCode });
   }),
@@ -297,6 +335,37 @@ portalRouter.get(
       }) : Promise.resolve([]),
     ]);
 
+    const full0 = portalFull(u);
+    // ce qui attend une action du client : devis à accepter, factures à régler, signalements de résidents (syndic)
+    const [unpaid, newRequests, wsEvents] = await Promise.all([
+      full0 ? prisma.document.findMany({
+        where: { kind: { in: ['invoice', 'deposit_invoice'] }, number: { not: null }, status: { in: ['sent', 'overdue', 'partial'] }, worksite: scope },
+        orderBy: { dueOn: 'asc' }, take: 6,
+        include: { worksite: { select: { id: true, ref: true, title: true, acp: { select: { name: true } } } } },
+      }) : Promise.resolve([]),
+      u.syndicId || u.promoterId ? prisma.crmOpportunity.findMany({
+        where: { source: 'portail', stage: 'new', worksiteId: null, acpId: { in: (await prisma.contact.findMany({ where: buildingScope(u), select: { id: true } })).map((b) => b.id) } },
+        orderBy: { createdAt: 'desc' }, take: 5, include: { acp: { select: { name: true } } },
+      }) : Promise.resolve([]),
+      // tous les passages planifiés des chantiers ouverts : prochain passage + avancement réel
+      prisma.planningEvent.findMany({
+        where: { worksite: { AND: [scope, { status: { in: ['to_plan', 'scheduled', 'in_progress', 'on_hold', 'done'] } }] } },
+        select: { worksiteId: true, startAt: true, endAt: true, allDay: true, title: true },
+        orderBy: { startAt: 'asc' },
+      }),
+    ]);
+    const evBy = new Map<string, { startAt: Date; endAt: Date; allDay: boolean; title: string | null }[]>();
+    for (const e of wsEvents) if (e.worksiteId) { const l = evBy.get(e.worksiteId) ?? []; l.push(e); evBy.set(e.worksiteId, l); }
+    const nextVisit = (id: string) => {
+      const e = (evBy.get(id) ?? []).find((x) => x.endAt.getTime() >= Date.now());
+      return e ? { startAt: e.startAt, endAt: e.endAt, allDay: e.allDay } : null;
+    };
+    const todo = [
+      ...quotes.map((d) => ({ kind: 'quote' as const, id: d.id, title: d.title ?? `Devis ${d.number}`, building: d.worksite?.acp?.name ?? null, amount: d.totalTtc, date: d.issuedOn, due: d.dueOn, href: `/portail/devis/${d.id}` })),
+      ...unpaid.map((d) => ({ kind: 'invoice' as const, id: d.id, title: d.worksite?.title ?? `${DOC_KIND_LABEL[d.kind] ?? 'Facture'} ${d.number}`, number: d.number, building: d.worksite?.acp?.name ?? null, amount: Math.max(0, d.totalTtc - (d.paidAmount ?? 0)), date: d.issuedOn, due: d.dueOn, overdue: d.status === 'overdue' || (!!d.dueOn && d.dueOn.getTime() < Date.now()), href: `/portail/documents?payer=${d.id}` })),
+      ...newRequests.map((r) => ({ kind: 'request' as const, id: r.id, title: r.title, building: r.acp?.name ?? null, amount: null, date: r.createdAt, due: null, href: '/portail/interventions' })),
+    ];
+
     const open = worksites.filter((w) => OPEN_STATUSES.includes(w.status as WorksiteStatus));
     const urgent = open.filter((w) => (w.priority === 'high' || w.priority === 'urgent') && !CLIENT_DONE.includes(w.status));
     const full = portalFull(u);
@@ -310,9 +379,14 @@ portalRouter.get(
       address: [single.acp?.address, single.acp?.city].filter(Boolean).join(', ') || null,
       photoThumbUrl: covers.get(single.id) ?? single.acp?.photoThumbUrl ?? null,
       status: single.status, statusLabel: wsLabel(single.status, single.documents[0]?.status),
-      progressPct: WORKSITE_PROGRESS_PCT[single.status as WorksiteStatus] ?? 0,
+      progressPct: realProgress(single.status, evBy.get(single.id) ?? [], await prisma.worksiteTask.groupBy({ by: ['status'], where: { worksiteId: single.id }, _count: true }).then((g) => ({ done: g.filter((x) => x.status === 'done').reduce((n, x) => n + x._count, 0), total: g.reduce((n, x) => n + x._count, 0) }))),
       nextStep: NEXT_STEP_LABEL[single.status as WorksiteStatus] ?? null,
       manager: managerName(single.manager),
+      stage: clientStage(single.status),
+      phases: await clientPhases(single.id),
+      nextVisit: nextVisit(single.id),
+      startedOn: single.startedOn ?? (evBy.get(single.id)?.[0]?.startAt ?? null),
+      plannedEnd: (evBy.get(single.id) ?? []).at(-1)?.endAt ?? single.endedOn ?? null,
     } : null;
 
     return res.json({
@@ -339,7 +413,9 @@ portalRouter.get(
         priority: w.priority, priorityLabel: prioLabel(w.priority),
         manager: managerName(w.manager), updatedAt: w.updatedAt,
         invoiceStatus: w.documents[0]?.status ?? null,
+        stage: clientStage(w.status), nextVisit: nextVisit(w.id),
       })),
+      todo: full0 || todo.some((t) => t.kind === 'request') ? todo : [],
       weekPlanning: groupWeek(events),
       quotesToValidate: full ? quotes.slice(0, 4).map((d) => ({
         id: d.id, number: d.number, title: d.title, totalHt: d.totalHt,
@@ -348,7 +424,7 @@ portalRouter.get(
       })) : [],
       recentDocuments: full ? docs.map((d) => ({
         id: d.id, kind: d.kind, kindLabel: DOC_KIND_LABEL[d.kind] ?? d.kind, number: d.number,
-        title: d.title, building: d.worksite?.acp?.name ?? null, issuedOn: d.issuedOn, hasPdf: !!d.originalPdf,
+        title: d.title, building: d.worksite?.acp?.name ?? null, issuedOn: d.issuedOn, hasPdf: true,
         status: d.status,
       })) : [],
     });
@@ -445,7 +521,7 @@ portalRouter.get(
     });
     res.json({
       items: items.map((d) => ({
-        id: d.id, number: d.number, title: d.title, status: d.status, hasPdf: !!d.originalPdf,
+        id: d.id, number: d.number, title: d.title, status: d.status, hasPdf: true,
         totalHt: d.totalHt, totalTtc: d.totalTtc, issuedOn: d.issuedOn, dueOn: d.dueOn,
         worksiteId: d.worksite?.id ?? null, worksiteRef: d.worksite?.ref ?? null,
         building: d.worksite?.acp?.name ?? null,
@@ -462,7 +538,8 @@ portalRouter.get(
     if (!portalFull(u)) throw new HttpError(403, 'Accès limité');
     const { kind } = req.query as Record<string, string>;
     const where: Record<string, unknown> = { number: { not: null }, worksite: worksiteScope(u) };
-    if (kind) where.kind = kind;
+    // une facture d'acompte reste une facture pour le client
+    if (kind) where.kind = kind === 'invoice' ? { in: ['invoice', 'deposit_invoice'] } : kind;
     const items = await prisma.document.findMany({
       where,
       orderBy: [{ issuedOn: 'desc' }, { createdAt: 'desc' }],
@@ -472,7 +549,7 @@ portalRouter.get(
     res.json({
       items: items.map((d) => ({
         id: d.id, kind: d.kind, kindLabel: DOC_KIND_LABEL[d.kind] ?? d.kind, number: d.number, title: d.title,
-        status: d.status, totalTtc: d.totalTtc, issuedOn: d.issuedOn, hasPdf: !!d.originalPdf,
+        status: d.status, totalTtc: d.totalTtc, issuedOn: d.issuedOn, hasPdf: true,
         worksiteId: d.worksite?.id ?? null, building: d.worksite?.acp?.name ?? null,
       })),
     });
@@ -632,15 +709,18 @@ portalRouter.get(
         description: w.description,
         coverUrl: [...messages].reverse().find((m) => m.kind === 'photo' && m.fileUrl)?.fileUrl ?? null,
         nextStep: NEXT_STEP_LABEL[w.status as WorksiteStatus] ?? null,
+        stage: clientStage(w.status),
       },
+      phases: await clientPhases(w.id),
+      nextVisit: await prisma.planningEvent.findFirst({ where: { worksiteId: w.id, endAt: { gte: new Date() } }, orderBy: { startAt: 'asc' }, select: { startAt: true, endAt: true, allDay: true } }),
       manager: w.manager ? { name: managerName(w.manager), phone: w.manager.phone } : null,
       access: u.access,
       quotes: !full ? [] : w.documents.filter((d) => d.kind === 'quote' && d.number).map((d) => ({
-        id: d.id, number: d.number, title: d.title, status: d.status, hasPdf: !!d.originalPdf,
+        id: d.id, number: d.number, title: d.title, status: d.status, hasPdf: true,
         totalHt: d.totalHt, totalTtc: d.totalTtc, issuedOn: d.issuedOn, dueOn: d.dueOn,
       })),
       invoices: !full ? [] : w.documents.filter((d) => (d.kind === 'invoice' || d.kind === 'deposit_invoice') && d.number).map((d) => ({
-        id: d.id, number: d.number, status: d.status, hasPdf: !!d.originalPdf,
+        id: d.id, number: d.number, status: d.status, hasPdf: true,
         totalTtc: d.totalTtc, paidAmount: d.paidAmount, issuedOn: d.issuedOn, dueOn: d.dueOn,
       })),
       photos: messages.filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl).map((m) => ({
@@ -758,15 +838,16 @@ portalRouter.get(
     if (!portalFull(u)) throw new HttpError(403, 'Accès limité');
     const doc = await prisma.document.findFirst({
       where: { id: req.params.id!, number: { not: null }, worksite: worksiteScope(u) },
-      select: { originalPdf: true, number: true },
+      select: { id: true, originalPdf: true, number: true },
     });
-    if (!doc?.originalPdf) throw new HttpError(404, 'PDF indisponible');
-    const safe = pdfBasename(doc.originalPdf);
-    const file = portalPdfPath(safe);
-    if (!existsSync(file)) throw new HttpError(404, 'PDF introuvable');
+    if (!doc) throw new HttpError(404, 'PDF indisponible');
+    const file = doc.originalPdf ? portalPdfPath(pdfBasename(doc.originalPdf)) : null;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${doc.number}.pdf"`);
-    createReadStream(file).pipe(res);
+    if (file && existsSync(file)) { createReadStream(file).pipe(res); return; }
+    // pas de PDF d'origine (document créé dans l'app) : même mise en page que le bureau, générée à la volée
+    const { buffer } = await getDocPdfBuffer(doc.id);
+    res.end(buffer);
   }),
 );
 
@@ -783,7 +864,7 @@ async function respondToQuote(req: Request, res: Response, decision: 'accepted' 
   if (!doc) throw new HttpError(404, 'Devis introuvable');
   if (doc.status === decision) return res.json({ ok: true });
   const note = String(req.body?.note ?? '').trim().slice(0, 1000);
-  await prisma.document.update({ where: { id: doc.id }, data: { status: decision } });
+  await prisma.document.update({ where: { id: doc.id }, data: { status: decision, ...(decision === 'accepted' ? { acceptedOn: new Date() } : {}) } });
   if (doc.worksite) {
     const thread = await prisma.thread.upsert({
       where: { worksiteId: doc.worksite.id },
@@ -825,8 +906,8 @@ portalRouter.get('/requests/context', requirePortal, asyncHandler(async (req, re
 portalRouter.get('/requests', requirePortal, asyncHandler(async (req, res) => {
   const u = req.portalUser!;
   const buildings = await prisma.contact.findMany({ where: buildingScope(u), select: { id: true } });
-  const rows = await prisma.crmOpportunity.findMany({ where: { source: 'portail', OR: [{ acpId: { in: buildings.map(b => b.id) } }, ...(u.contactId ? [{ contactId: u.contactId }] : [])] }, orderBy: { createdAt: 'desc' }, take: 200, include: { acp: { select: { name: true } } } });
-  res.json({ items: rows.filter(r => (u.syndicId || u.promoterId) || (r.requestBrief as { requesterId?: string } | null)?.requesterId === u.id).map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? null, createdAt: r.createdAt, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
+  const rows = await prisma.crmOpportunity.findMany({ where: { source: 'portail', OR: [{ acpId: { in: buildings.map(b => b.id) } }, ...(u.contactId ? [{ contactId: u.contactId }] : [])] }, orderBy: { createdAt: 'desc' }, take: 200, include: { acp: { select: { name: true } }, worksite: { select: { id: true, status: true } } } });
+  res.json({ items: rows.filter(r => (u.syndicId || u.promoterId) || (r.requestBrief as { requesterId?: string } | null)?.requesterId === u.id).map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? null, createdAt: r.createdAt, unit: r.unitLabel, worksiteId: r.worksite?.id ?? null, stage: r.worksite ? Math.max(2, clientStage(r.worksite.status)) : r.stage === 'new' ? 0 : r.stage === 'lost' ? -1 : 1, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
 }));
 
 portalRouter.post('/requests/attachments', requirePortal, upload.single('file'), asyncHandler(async (req, res) => {
@@ -964,5 +1045,81 @@ portalRouter.post(
   asyncHandler(async (req, res) => {
     const i = z.object({ locale: z.enum(LOCALES), strings: z.array(z.string().max(300)).max(80) }).parse(req.body);
     res.json({ translations: await translateUiStrings(i.strings, i.locale) });
+  }),
+);
+
+/* ------------------------------------------------- devis lisible + paiement d'une facture */
+
+/** Un devis, ligne par ligne, tel que le client doit pouvoir le lire avant de l'accepter. */
+portalRouter.get(
+  '/quotes/:id',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const u = req.portalUser!;
+    if (!portalFull(u)) throw new HttpError(403, 'Les devis de votre immeuble sont validés par le syndic.');
+    const d = await prisma.document.findFirst({
+      where: { id: req.params.id!, kind: 'quote', number: { not: null }, worksite: worksiteScope(u) },
+      include: {
+        lines: { orderBy: { position: 'asc' } },
+        worksite: { select: { id: true, ref: true, title: true, status: true, address: true, city: true, acp: { select: { name: true } }, manager: mSel } },
+      },
+    });
+    if (!d) throw new HttpError(404, 'Devis introuvable');
+    const company = await getCompany();
+    const validUntil = d.validUntil ?? d.dueOn ?? (d.issuedOn ? new Date(d.issuedOn.getTime() + 30 * 86400000) : null);
+    res.json({
+      quote: {
+        id: d.id, number: d.number, title: d.title, status: d.status, intro: d.intro, acceptedOn: d.acceptedOn,
+        issuedOn: d.issuedOn, validUntil, expired: d.status === 'sent' && !!validUntil && validUntil.getTime() < Date.now(),
+        totalHt: d.totalHt, totalVat: d.totalVat, totalTtc: d.totalTtc,
+        terms: d.terms || company.quoteTerms,
+        lines: d.lines.map((l) => ({ id: l.id, kind: l.kind, label: l.label, description: l.description, qty: l.qty, unit: l.unit, unitPriceHt: l.unitPriceHt, totalHt: l.totalHt, vatRate: l.vatRate, optional: l.optional })),
+      },
+      worksite: d.worksite ? {
+        id: d.worksite.id, ref: d.worksite.ref, title: d.worksite.title, stage: clientStage(d.worksite.status),
+        address: [d.worksite.address, d.worksite.city].filter(Boolean).join(', '), building: d.worksite.acp?.name ?? null,
+        manager: managerName(d.worksite.manager),
+      } : null,
+      company: { name: company.name, phone: company.phone, email: company.email },
+    });
+  }),
+);
+
+/** Question du client sur un devis : arrive dans le fil client du chantier, comme un message. */
+portalRouter.post(
+  '/quotes/:id/question',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const u = req.portalUser!;
+    if (!portalFull(u)) throw new HttpError(403, 'Accès limité');
+    const body = z.object({ body: z.string().trim().min(2).max(2000) }).parse(req.body).body;
+    const d = await prisma.document.findFirst({ where: { id: req.params.id!, kind: 'quote', worksite: worksiteScope(u) }, select: { number: true, worksiteId: true } });
+    if (!d?.worksiteId) throw new HttpError(404, 'Devis introuvable');
+    const thread = await prisma.thread.upsert({ where: { worksiteId: d.worksiteId }, create: { worksiteId: d.worksiteId }, update: {} });
+    await prisma.message.create({ data: { threadId: thread.id, authorName: u.label, kind: 'text', body: `Question sur le devis ${d.number} : ${body}`, audience: 'client' } });
+    res.status(201).json({ ok: true });
+  }),
+);
+
+/** De quoi payer une facture depuis son téléphone : IBAN, montant restant, communication et QR de virement. */
+portalRouter.get(
+  '/invoices/:id/payment',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const u = req.portalUser!;
+    if (!portalFull(u)) throw new HttpError(403, 'Accès limité');
+    const d = await prisma.document.findFirst({
+      where: { id: req.params.id!, number: { not: null }, kind: { in: ['invoice', 'deposit_invoice'] }, worksite: worksiteScope(u) },
+      select: { id: true, kind: true, number: true, totalTtc: true, paidAmount: true, status: true, dueOn: true, structuredComm: true, worksite: { select: { title: true } } },
+    });
+    if (!d || !isInvoice(d.kind)) throw new HttpError(404, 'Facture introuvable');
+    const company = await getCompany();
+    const amount = Math.round(Math.max(0, d.totalTtc - (d.paidAmount ?? 0)) * 100) / 100;
+    const iban = company.iban;
+    const communication = d.structuredComm || d.number;
+    const qr = amount > 0 && isValidBelgianIban(iban)
+      ? await renderEpcQrDataUrl({ beneficiaryName: company.name, iban, amount, structuredComm: d.structuredComm }).catch(() => null)
+      : null;
+    res.json({ number: d.number, title: d.worksite?.title ?? null, amount, paid: d.status === 'paid' || amount === 0, dueOn: d.dueOn, beneficiary: company.name, iban, communication, structured: !!d.structuredComm, qr });
   }),
 );

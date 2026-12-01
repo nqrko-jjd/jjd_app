@@ -39,7 +39,7 @@ settingsRouter.get(
 
 settingsRouter.get(
   '/email',
-  requireAuth('admin', 'office'),
+  requireAuth('admin', 'office', 'sales'),
   asyncHandler(async (_req, res) => {
     res.json({ enabled: emailConfigured() });
   }),
@@ -47,7 +47,7 @@ settingsRouter.get(
 
 settingsRouter.get(
   '/peppol',
-  requireAuth('admin', 'office'),
+  requireAuth('admin', 'office', 'sales'),
   asyncHandler(async (_req, res) => {
     res.json({ enabled: peppolConfigured() });
   }),

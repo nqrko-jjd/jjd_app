@@ -89,7 +89,9 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
     if (t === 'planning' || t === 'tasks' || t === 'finances' || t === 'photos' || t === 'files' || t === 'mails' || t === 'discussion') setTab(t);
   }, []);
   // nombre de documents (pastille de l'onglet « Documents »)
-  const { data: filesInfo, reload: reloadFiles } = useApi<{ items: unknown[] }>(`/api/worksites/${id}/files`);
+  const { user: me } = useAuth();
+  const isSales = me?.role === 'sales'; // commercial(e) : vue d'ensemble, devis et photos ; pas de planning, tâches, fichiers ni discussion
+  const { data: filesInfo, reload: reloadFiles } = useApi<{ items: unknown[] }>(isSales ? null : `/api/worksites/${id}/files`);
   // suivi des mails : réservé au bureau (les chefs de chantier et ouvriers ne le voient pas)
   const { user } = useAuth();
   const canSeeMails = user?.role === 'admin' || user?.role === 'office';
@@ -230,13 +232,13 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
       {w.building?.photoThumbUrl && <details className="worksite-building-photo"><summary>Voir le bâtiment · {w.building.name}</summary><img src={w.building.photoThumbUrl} alt={w.building.name}/><Link href={`/app/immeubles/${w.building.id}`}>Ouvrir la fiche immeuble</Link></details>}
       <div className="page-tabs">
         <button className={`page-tab${tab === 'overview' ? ' active' : ''}`} onClick={() => setTab('overview')}>Vue d’ensemble</button>
-        <button className={`page-tab${tab === 'planning' ? ' active' : ''}`} onClick={() => setTab('planning')}>{tr("Planning")}</button>
-        <button className={`page-tab${tab === 'tasks' ? ' active' : ''}`} onClick={() => setTab('tasks')}>{tr("Tâches")}</button>
-        <button className={`page-tab${tab === 'finances' ? ' active' : ''}`} onClick={() => setTab('finances')}>Finances & rentabilité</button>
+        {!isSales && <button className={`page-tab${tab === 'planning' ? ' active' : ''}`} onClick={() => setTab('planning')}>{tr("Planning")}</button>}
+        {!isSales && <button className={`page-tab${tab === 'tasks' ? ' active' : ''}`} onClick={() => setTab('tasks')}>{tr("Tâches")}</button>}
+        <button className={`page-tab${tab === 'finances' ? ' active' : ''}`} onClick={() => setTab('finances')}>{isSales ? 'Devis' : 'Finances & rentabilité'}</button>
         <button className={`page-tab${tab === 'photos' ? ' active' : ''}`} onClick={() => setTab('photos')}>Photos &amp; rapports <span className="n">{w.reports.length}</span></button>
-        <button className={`page-tab${tab === 'files' ? ' active' : ''}`} onClick={() => setTab('files')}>Documents{filesInfo?.items.length ? <> <span className="n">{filesInfo.items.length}</span></> : null}</button>
+        {!isSales && <button className={`page-tab${tab === 'files' ? ' active' : ''}`} onClick={() => setTab('files')}>Documents{filesInfo?.items.length ? <> <span className="n">{filesInfo.items.length}</span></> : null}</button>}
         {canSeeMails && <button className={`page-tab${tab === 'mails' ? ' active' : ''}`} onClick={() => setTab('mails')}>{tr("Suivi mails")}{mailsInfo?.items.length ? <> <span className="n">{mailsInfo.items.length}</span></> : null}</button>}
-        <button className={`page-tab${tab === 'discussion' ? ' active' : ''}`} onClick={() => setTab('discussion')}>Discussion</button>
+        {!isSales && <button className={`page-tab${tab === 'discussion' ? ' active' : ''}`} onClick={() => setTab('discussion')}>Discussion</button>}
       </div>
 
       {tab === 'overview' && (
@@ -335,9 +337,9 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
 
-      {tab === 'planning' && <PlanningTab worksiteId={w.id} />}
+      {tab === 'planning' && !isSales && <PlanningTab worksiteId={w.id} />}
 
-      {tab === 'tasks' && <WorksiteTasks worksiteId={w.id} />}
+      {tab === 'tasks' && !isSales && <WorksiteTasks worksiteId={w.id} />}
 
       {tab === 'finances' && (
         <>
@@ -496,7 +498,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
 
-      {tab === 'files' && (
+      {tab === 'files' && !isSales && (
         <>
           <CdcCard worksiteId={w.id} />
           <WorksiteFiles key={w.id} worksiteId={w.id} onChanged={reloadFiles} />
@@ -505,7 +507,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
 
       {tab === 'mails' && canSeeMails && <WorksiteMails key={w.id} worksiteId={w.id} onChanged={reloadMails} />}
 
-      {tab === 'discussion' && <MessagingWorkspace key={w.id} worksiteId={w.id}/>}
+      {tab === 'discussion' && !isSales && <MessagingWorkspace key={w.id} worksiteId={w.id}/>}
     </>
   );
 }
@@ -703,7 +705,8 @@ function PlanningTab({ worksiteId }: { worksiteId: string }) {
 
 /** Ce qu'il faut voir en premier sur un chantier : la prochaine intervention, les tâches ouvertes, ce qui reste à encaisser et le dernier rapport. */
 function Glance({ w, nextEvent, onTab }: { w: Detail['worksite']; nextEvent: Detail['worksite']['events'][number] | null; onTab: (t: 'planning' | 'tasks' | 'finances' | 'photos') => void }) {
-  const { data: tasks } = useApi<{ items: { id: string; title: string; status: string; dueOn: string | null }[] }>(`/api/worksites/${w.id}/tasks`);
+  const isSales = useAuth().user?.role === 'sales';
+  const { data: tasks } = useApi<{ items: { id: string; title: string; status: string; dueOn: string | null }[] }>(isSales ? null : `/api/worksites/${w.id}/tasks`);
   const now = new Date();
   const upcoming = nextEvent && new Date(nextEvent.endAt) >= now ? nextEvent : null;
   const team = upcoming ? [...new Set(upcoming.assignments.map((a) => a.person.displayName || a.person.firstName))] : [];
@@ -720,14 +723,14 @@ function Glance({ w, nextEvent, onTab }: { w: Detail['worksite']; nextEvent: Det
         <div className="v">{upcoming ? formatDateBE(upcoming.startAt) : 'Rien de planifié'}</div>
         <div className="s">{upcoming ? (team.length ? team.join(', ') : 'Équipe à désigner') : 'Voir le planning →'}</div>
       </button>
-      <button type="button" className="glance-tile" onClick={() => onTab('tasks')}>
+      {!isSales && <button type="button" className="glance-tile" onClick={() => onTab('tasks')}>
         <div className="k">Tâches ouvertes</div>
         <div className="v">{tasks ? open.length : '…'}</div>
         <div className={`s${late.length ? ' crit' : ''}`}>{!tasks ? ' ' : late.length ? `${late.length} en retard` : open.length ? open.slice(0, 2).map((t) => t.title).join(' · ') : 'Tout est fait'}</div>
-      </button>
+      </button>}
       <button type="button" className="glance-tile" onClick={() => onTab('finances')}>
-        <div className="k">Factures à encaisser</div>
-        <div className="v">{unpaid.length ? `${unpaid.length} · ${eur(unpaidHt)} HT` : 'Aucune'}</div>
+        <div className="k">{isSales ? 'Devis' : 'Factures à encaisser'}</div>
+        <div className="v">{isSales ? (waiting.length ? `${waiting.length} en attente` : 'Aucun en attente') : unpaid.length ? `${unpaid.length} · ${eur(unpaidHt)} HT` : 'Aucune'}</div>
         <div className="s">{waiting.length ? `${waiting.length} devis en attente de réponse` : unpaid.length ? unpaid.slice(0, 2).map((d) => d.number ?? 'brouillon').join(' · ') : tr("Rien en attente")}</div>
       </button>
       <button type="button" className="glance-tile" onClick={() => onTab('photos')}>

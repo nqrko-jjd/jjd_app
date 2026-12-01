@@ -85,6 +85,7 @@ async function main() {
     people.push({ id: p.id, name: first, rate });
   }
   const office = await prisma.person.create({ data: { firstName: 'Nathalie', lastName: 'Dubois', displayName: 'Nathalie', normalizedName: 'nathalie dubois', role: 'office', active: true, source: S } });
+  const sales = await prisma.person.create({ data: { firstName: 'Léa', lastName: 'Lambert', displayName: 'Léa', normalizedName: 'lea lambert', role: 'sales', phone: '+32 470 11 22 33', languages: ['fr', 'nl', 'en'], active: true, payoutPerDay: 180, source: S } });
 
   // ------------------------------------------------------------------------------------------- flotte
   const fleet = [
@@ -149,6 +150,8 @@ async function main() {
   await mk({ name: 'Brabant Living SA', kind: 'promoter', promoterId: promoterOrg.id, email: 'projets@brabantliving-demo.be', phone: '+32 10 45 67 89', address: 'Boulevard de Lauzelle 65', postalCode: '1348', city: 'Louvain-la-Neuve', vat: 'BE 0756.222.333' });
   // le projet (kind='developer') rattaché au promoteur : c'est lui qui porte les chantiers
   const promoter = await mk({ name: 'Résidence Les Jardins d’Ottignies', kind: 'developer', promoterId: promoterOrg.id, email: 'projets@brabantliving-demo.be', phone: '+32 10 45 67 89', address: 'Avenue des Combattants 12', postalCode: '1340', city: 'Ottignies' });
+  // 2e projet du promoteur : le portail promoteur montre un portefeuille, pas un seul dossier
+  const promoter2 = await mk({ name: 'Les Terrasses du Lac', kind: 'developer', promoterId: promoterOrg.id, email: 'projets@brabantliving-demo.be', phone: '+32 10 45 67 89', address: 'Avenue du Lac 4', postalCode: '1332', city: 'Genval' });
   const resto = await mk({ name: 'Restaurant Le Petit Sablon', kind: 'company', email: 'gerance@petitsablon-demo.be', phone: '+32 2 511 22 33', address: 'Rue de la Régence 31', postalCode: '1000', city: 'Bruxelles', vat: 'BE 0767.333.444' });
   const suppliersData = [
     ['Matériaux Dewaele', 'Matériaux de construction'], ['Sanitaire Center Wavre', 'Sanitaire & chauffage'], ['Peinture Pro Brussels', 'Peintures'],
@@ -160,11 +163,14 @@ async function main() {
   // ------------------------------------------------------------------------------------------- comptes
   const hash = await bcrypt.hash(process.env.DEMO_PASSWORD!, 12);
   const marcUser = { personId: people[0]!.id };
+  // la résidente est une personne (fiche contact rattachée à son immeuble), pas l'immeuble lui-même
+  const sophie = await mk({ name: 'Sophie Martin', kind: 'individual', email: 'sophie.martin@example.com', phone: '+32 478 12 34 56', linkedAcpId: acps[0]!.id, address: 'Rue du Bailli 42, apt 3B', postalCode: '1050', city: 'Ixelles' });
   const users = [
     { email: 'direction@demo.jjd-consult.be', role: 'admin', locale: 'fr', isPartner: true },
     { email: 'bureau@demo.jjd-consult.be', role: 'office', locale: 'fr', personId: office.id },
     { email: 'office.nl@demo.jjd-consult.be', role: 'office', locale: 'nl' },
     { email: 'office.en@demo.jjd-consult.be', role: 'office', locale: 'en' },
+    { email: 'commercial@demo.jjd-consult.be', role: 'sales', locale: 'fr', personId: sales.id },
     { email: 'chef@demo.jjd-consult.be', role: 'foreman', locale: 'fr', ...marcUser },
     { email: 'ouvrier@demo.jjd-consult.be', role: 'worker', locale: 'fr', personId: people[2]!.id },
     // portail client
@@ -173,7 +179,7 @@ async function main() {
     { email: 'customer@demo.jjd-consult.be', role: 'client', locale: 'en', contactId: clients[5]!.id },
     { email: 'syndic@demo.jjd-consult.be', role: 'client', locale: 'fr', syndicId: syndics[0]!.id },
     { email: 'syndicus@demo.jjd-consult.be', role: 'client', locale: 'nl', syndicId: syndics[1]!.id },
-    { email: 'resident@demo.jjd-consult.be', role: 'client', locale: 'fr', residentOfId: acps[0]!.id, portalAccess: 'limited' },
+    { email: 'resident@demo.jjd-consult.be', role: 'client', locale: 'fr', residentOfId: acps[0]!.id, contactId: sophie.id, portalAccess: 'limited' },
     { email: 'promoteur@demo.jjd-consult.be', role: 'client', locale: 'fr', promoterId: promoterOrg.id },
   ];
   const userIds: Record<string, string> = {};
@@ -229,6 +235,7 @@ async function main() {
     ...acps.map((c) => ({ id: c.id, kind: 'acp', name: c.name, city: c.city!, address: c.address!, postalCode: c.postalCode! })),
     { id: architect.id, kind: 'company', name: architect.name, city: 'Bruxelles', address: 'Rue Haute 140', postalCode: '1000' },
     { id: promoter.id, kind: 'developer', name: promoter.name, city: 'Ottignies', address: 'Avenue des Combattants 12', postalCode: '1340' },
+    { id: promoter2.id, kind: 'developer', name: promoter2.name, city: 'Genval', address: 'Avenue du Lac 4', postalCode: '1332' },
     { id: resto.id, kind: 'company', name: resto.name, city: 'Bruxelles', address: resto.address!, postalCode: resto.postalCode! },
   ];
   const byName = (n: string) => all.find((a) => a.name === n)!;
@@ -244,6 +251,9 @@ async function main() {
     [9, 'Marie et Luc Peeters', 'quote_sent', 14], [4, 'ACP Résidence Parc Léopold', 'closed', 260], [1, 'Thomas Martin', 'closed', 300],
     [6, 'Emma Claes', 'lead', 2], [0, 'Sarah Van den Broeck', 'quote_needed', 4], [8, 'Isabelle Lemaire', 'cancelled', 80],
     [5, 'Restaurant Le Petit Sablon', 'in_progress', 50], [3, 'VME Residentie Zonnehof', 'quote_sent', 10], [9, 'Lucas Janssens', 'closed', 330],
+    // scénarios des portails clients : chaque compte a quelque chose à voir ET à faire
+    [6, 'ACP Résidence Les Tilleuls', 'quote_sent', 6], [4, 'ACP Résidence Parc Léopold', 'invoiced', 70],
+    [8, 'Les Terrasses du Lac', 'in_progress', 40], [7, 'Les Terrasses du Lac', 'quote_sent', 5], [9, 'Résidence Les Jardins d’Ottignies', 'invoiced', 85],
   ];
 
   let refN = 1001;
@@ -271,6 +281,7 @@ async function main() {
     const t = TEMPLATES[ti]!;
     const c = byName(clientName);
     const isAcp = c.kind === 'acp';
+    const isBuilding = isAcp || c.kind === 'developer'; // immeuble d'un syndic ou projet d'un promoteur : visible dans son portefeuille
     const created = d(-age);
     const ref = `R-${refN++}`;
     const crew = [...people].sort(() => rnd() - 0.5).slice(0, between(2, 4)).map((p) => p.id);
@@ -278,7 +289,7 @@ async function main() {
     const ws = await prisma.worksite.create({
       data: {
         ref, title: `${titleFor(t.title, c.id)} — ${c.name.replace(/^(ACP|VME) /, '')}`, kind: 'project', entity: 'jjd', status, priority: status === 'in_progress' && rnd() < 0.3 ? 'high' : 'normal',
-        clientId: c.id, acpId: isAcp ? c.id : null, managerId: people[0]!.id, address: c.address, postalCode: c.postalCode, city: c.city,
+        clientId: c.id, acpId: isBuilding ? c.id : null, managerId: people[0]!.id, address: c.address, postalCode: c.postalCode, city: c.city,
         siteBrief: t.brief, description: t.brief, partType: isAcp ? pick(['commun', 'privatif']) : null, requestKind: isAcp ? pick(['ponctuelle', 'sav', 'renovation']) : 'renovation',
         billingMode: 'devis', billingCadence: 'acompte_avancement_solde', accessNotes: isAcp ? 'Clés chez le concierge (8h–12h). Prévenir le syndic 48 h avant.' : 'Client présent le matin, se garer dans l’allée.',
         startedOn: started ? d(-age + between(10, 25)) : null, endedOn: ['done', 'to_invoice', 'invoiced', 'closed'].includes(status) ? d(-between(5, Math.max(6, age - 30))) : null,
@@ -322,7 +333,9 @@ async function main() {
         const vat = r2(ht * (isAcp ? 0.21 : t.vat));
         const ttc = r2(ht + vat);
         const last = i === steps.length - 1;
-        const paid = status === 'closed' || !last ? ttc : status === 'invoiced' && rnd() < 0.4 ? r2(ttc * 0.5) : 0;
+        // une facture récente reste à payer ; une ancienne est presque toujours réglée (la démo montre un suivi, pas un recouvrement)
+        const old = issued.getTime() < today.getTime() - 20 * DAY;
+        const paid = status === 'closed' || !last ? ttc : old && rnd() < 0.8 ? ttc : status === 'invoiced' && rnd() < 0.3 ? r2(ttc * 0.5) : 0;
         const due = new Date(issued.getTime() + 15 * DAY);
         const st = paid >= ttc ? 'paid' : paid > 0 ? 'partial' : due < today ? 'overdue' : 'sent';
         const inv = await prisma.document.create({
@@ -382,7 +395,15 @@ async function main() {
 
     // tâches
     const doneCount = status === 'closed' || status === 'invoiced' || status === 'to_invoice' || status === 'done' ? t.tasks.length : status === 'in_progress' ? between(1, t.tasks.length - 2) : 0;
-    await prisma.worksiteTask.createMany({ data: t.tasks.map((title, i) => ({ worksiteId: ws.id, title, position: i, status: i < doneCount ? 'done' : i === doneCount && status === 'in_progress' ? 'doing' : 'todo' })) });
+    // une phase par grande étape (ce que le client suit dans son portail), avec sa tâche et une échéance étalée sur le chantier
+    const span = Math.max(14, Math.round(age * 0.9));
+    for (const [i, title] of t.tasks.entries()) {
+      const phase = await prisma.worksiteTaskPhase.create({ data: { worksiteId: ws.id, name: title, position: i } });
+      const st = i < doneCount ? 'done' : i === doneCount && status === 'in_progress' ? 'doing' : 'todo';
+      const due = !started ? null : status !== 'in_progress' && status !== 'on_hold' ? d(-age + 12 + Math.round(((i + 1) * span) / t.tasks.length))
+        : i < doneCount ? d(-Math.max(1, (doneCount - i) * 6)) : d(3 + (i - doneCount) * 7); // fait = passé, en cours = cette semaine, à venir = semaines suivantes
+      await prisma.worksiteTask.create({ data: { worksiteId: ws.id, phaseId: phase.id, title, position: i, status: st, dueOn: due } });
+    }
 
     // fil de chantier
     if (started || status === 'scheduled') {
@@ -404,6 +425,52 @@ async function main() {
     }
 
     if (['in_progress', 'scheduled', 'to_plan', 'on_hold'].includes(status)) plannedSites.push({ id: ws.id, ref, crew, vehicle: pick(vehicles), tasks: t.tasks, status, title: ws.title });
+  }
+
+  // ------------------------------------------------------------------------------------------- portails : avenants et signalements
+  // Avenant en attente sur un chantier EN COURS : le particulier (et le promoteur) ont un devis à lire et accepter
+  for (const [clientName, label, lines] of [
+    ['Famille Dupont', 'Avenant n° 1 — prise et spots supplémentaires', [
+      { label: 'Prise double supplémentaire (salle de bain, côté meuble)', qty: 1, unit: 'pc', unitPriceHt: 95 },
+      { label: 'Spots LED encastrés IP65 au-dessus de la douche', qty: 3, unit: 'pc', unitPriceHt: 68 },
+      { label: 'Raccordement et adaptation du circuit', qty: 1, unit: 'forfait', unitPriceHt: 120 }]],
+    ['Les Terrasses du Lac', 'Avenant n° 2 — option cuisine équipée, lot B2', [
+      { kind: 'section', label: 'Cuisine' },
+      { label: 'Meubles de cuisine (finition chêne clair), plan de travail quartz', qty: 1, unit: 'forfait', unitPriceHt: 8900 },
+      { label: 'Électroménager encastré (four, taque induction, hotte, lave-vaisselle)', qty: 1, unit: 'forfait', unitPriceHt: 3650 },
+      { kind: 'section', label: 'Pose' },
+      { label: 'Pose, raccordements eau et électricité', qty: 1, unit: 'forfait', unitPriceHt: 1450 }]],
+  ] as [string, string, Line[]][]) {
+    const c = byName(clientName);
+    const ws = await prisma.worksite.findFirst({ where: { clientId: c.id, status: 'in_progress' } });
+    if (!ws) continue;
+    const ls = lines.map((l) => ({ kind: l.kind ?? 'item', label: l.label, description: null, qty: l.qty ?? 1, unit: l.unit ?? null, unitPriceHt: l.unitPriceHt ?? 0, discountPct: 0, vatRate: c.kind === 'developer' ? 0.21 : 0.06 }));
+    const tot = computeDocTotals(ls);
+    const issued = d(-3);
+    await prisma.document.create({ data: {
+      kind: 'quote', direction: 'sale', number: nextNo('quote', issued), worksiteId: ws.id, contactId: c.id, status: 'sent', title: label,
+      intro: 'Comme convenu sur place, voici le complément demandé. Il s’ajoute au devis initial, les délais restent inchangés.',
+      terms: 'Facturé avec la facture de solde. Validité 15 jours.', issuedOn: issued, validUntil: d(12), totalHt: tot.totalHt, totalVat: tot.totalVat, totalTtc: tot.totalTtc,
+      vatRate: ls[ls.length - 1]!.vatRate, billingName: c.name, billingAddress: `${c.address}, ${c.postalCode} ${c.city}`, lockedAt: issued, sentAt: issued, source: S,
+      lines: { create: ls.map((l, i) => ({ ...l, position: i, totalHt: r2(l.qty * l.unitPriceHt) })) },
+    } });
+  }
+  // Signalements de la résidente (Les Tilleuls) : un déjà pris en charge, un en attente du syndic
+  {
+    const tilleuls = acps[0]!;
+    const residentId = userIds['resident@demo.jjd-consult.be']!;
+    const inProgress = await prisma.worksite.findFirst({ where: { acpId: tilleuls.id, status: 'in_progress' } });
+    const reqs: { title: string; problemType: string; unit: string; ago: number; worksiteId: string | null; stage: string; urgency: string }[] = [
+      { title: 'Infiltration au plafond de la salle de bain', problemType: 'fuite', unit: 'Appartement 3B', ago: 9, worksiteId: inProgress?.id ?? null, stage: 'won', urgency: 'soon' },
+      { title: 'Éclairage du hall d’entrée en panne', problemType: 'electricite', unit: 'Hall, rez-de-chaussée', ago: 1, worksiteId: null, stage: 'new', urgency: 'normal' },
+    ];
+    for (const r of reqs) {
+      await prisma.crmOpportunity.create({ data: {
+        title: r.title, stage: r.stage, acpId: tilleuls.id, worksiteId: r.worksiteId, source: 'portail', problemType: r.problemType, unitLabel: r.unit, urgency: r.urgency,
+        onSiteContactName: 'Sophie Martin', accessNotes: 'Présente le matin, sinon clé chez le concierge.', createdAt: d(-r.ago, 9),
+        requestBrief: { requesterId: residentId, description: r.title, contacts: [] },
+      } });
+    }
   }
 
   // ------------------------------------------------------------------------------------------- planning (passé proche + 3 semaines)

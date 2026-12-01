@@ -4,6 +4,8 @@ import { SkeletonRows, EmptyState, ErrorState } from '@/components/States';
 import { use, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
+import { TeamMemberCard } from '@/components/TeamDirectory';
 import { api, apiBlobUrl, apiUpload } from '@/lib/api';
 import { PageHead, Money, formatDateBE, Kpi } from '@/lib/ui';
 import { Wallet, Sigma, Building2, CalendarDays, CalendarPlus, UserX } from 'lucide-react';
@@ -65,8 +67,13 @@ function dayOf(iso: string) { const d = new Date(iso); return `${d.getFullYear()
 function dayShort(dateStr: string) { return new Date(`${dateStr}T00:00:00`).toLocaleDateString(dateLocale(), { weekday: 'short', day: '2-digit', month: 'short' }); }
 function hhmm(iso: string) { return new Date(iso).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' }); }
 
-export default function PersonDetail({ params }: { params: Promise<{ id: string }> }) {
+export default function PersonRoute({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const { user } = useAuth();
+  return user?.role === 'sales' ? <TeamMemberCard id={id} /> : <PersonDetail id={id} />;
+}
+
+function PersonDetail({ id }: { id: string }) {
   const { data, loading, error, reload } = useApi<Detail>(`/api/people/${id}`);
   const { data: stats } = useApi<{ months: { month: string; amount: number; hours: number; worksites: number }[] }>(`/api/people/${id}/stats`);
   const { data: earnings } = useApi<Earnings>(`/api/people/${id}/earnings`);

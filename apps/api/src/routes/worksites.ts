@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { salesView } from '../lib/sales-view.js';
 import { currentContact, contactSnapshot } from '../lib/linked-contact.js';
 import multer from 'multer';
 import {
@@ -8,7 +9,7 @@ import {
 import { prisma, nextWorksiteRef } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 import { worksiteMargin, worksiteInvoicedHtBatch, withQuotedFromDocuments } from '../lib/worksite-margin.js';
 import { geocode } from '../lib/geocode.js';
 import { autoGeocodeWorksite } from '../lib/worksite-geo.js';
@@ -44,10 +45,11 @@ async function pushBricoloc(id: string) {
 }
 
 export const worksitesRouter = Router();
+worksitesRouter.use(salesView); // commercial(e) : ni factures, ni marges, ni achats, ni heures
 
 worksitesRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { status, entity, q: qRaw, archived, kind, page: pageStr, pageSize: pageSizeStr, sort } = req.query as Record<string, string>;
     const q = qRaw?.toLowerCase();
@@ -114,7 +116,7 @@ worksitesRouter.get(
  */
 worksitesRouter.get(
   '/counts',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const kind = (req.query.kind as string) || 'project';
     const where: Record<string, unknown> = { kind };
@@ -332,7 +334,7 @@ worksitesRouter.post(
 
 worksitesRouter.get(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const ws = await prisma.worksite.findUnique({
       where: { id: req.params.id },
@@ -473,7 +475,7 @@ async function deriveBuildingFromClient(clientId: string): Promise<string | null
 
 worksitesRouter.post(
   '/',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const data = worksiteInput.parse(req.body);
     if (data.contacts) data.contacts = await Promise.all(data.contacts.map(contactSnapshot));
@@ -608,7 +610,7 @@ worksitesRouter.post(
 
 worksitesRouter.patch(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const { buildingId: buildingIdInput, contacts: contactsInput, ...data } = worksiteInput.partial().parse(req.body);
     const linkedContacts = contactsInput ? await Promise.all(contactsInput.map(contactSnapshot)) : contactsInput;

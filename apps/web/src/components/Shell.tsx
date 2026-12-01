@@ -38,6 +38,32 @@ const WORKER_NAV: Group[] = [
 
 // Espace filtré (comme la maquette) : coordonner sa propre équipe/ses propres chantiers,
 // pas gérer l'administratif de toute l'entreprise (devis, finances, achats…).
+/** Commercial(e) : prospects, devis, clients et chantiers, l'équipe (sans paie ni horaires) et ses propres heures. */
+const SALES_NAV: Group[] = [
+  {
+    title: 'Commercial',
+    items: [
+      { href: '/app/crm', label: 'Pipeline', ic: TrendingUp },
+      { href: '/app/documents', label: 'Devis', ic: FileText },
+    ],
+  },
+  {
+    title: 'Chantiers & clients',
+    items: [
+      { href: '/app/chantiers', label: 'Chantiers', ic: Building2 },
+      { href: '/app/immeubles', label: 'Immeubles / Projets', ic: Warehouse },
+      { href: '/app/contacts', label: 'Contacts', ic: Contact },
+    ],
+  },
+  {
+    title: 'Équipe',
+    items: [
+      { href: '/app/equipe', label: 'Équipe', ic: Users },
+      { href: '/app/mes-heures', label: 'Mes heures', ic: ListChecks },
+    ],
+  },
+];
+
 const STOREKEEPER_NAV: Group[] = [
   {
     title: 'Magasin',
@@ -160,7 +186,7 @@ export function Shell({ children, navigationPaths }: { children: React.ReactNode
   }, [open]);
   const bureau = user?.role === 'admin' || user?.role === 'office';
   const { data: assistant } = useApi<{ enabled: boolean; previewAllowed: boolean }>(user ? '/api/assistant/status' : null);
-  const isStaff = !!user && user.role !== 'client' && user.role !== 'storekeeper';
+  const isStaff = !!user && user.role !== 'client' && user.role !== 'storekeeper' && user.role !== 'sales';
   const { data: unread, reload: reloadUnread } = useApi<{ internal: number; client: number }>(isStaff ? '/api/messagerie/unread-count' : null);
   const unreadTotal = (unread?.internal ?? 0) + (unread?.client ?? 0);
   const mailBox = null as { total: number } | null; // compteur de la Boîte IA (masquée pour l'instant)
@@ -174,7 +200,7 @@ export function Shell({ children, navigationPaths }: { children: React.ReactNode
   const isWorker = user?.role === 'worker';
   const isForeman = user?.role === 'foreman';
   const isStorekeeper = user?.role === 'storekeeper';
-  const nav = isWorker ? WORKER_NAV : isForeman ? FOREMAN_NAV : isStorekeeper ? STOREKEEPER_NAV : NAV;
+  const nav = isWorker ? WORKER_NAV : isForeman ? FOREMAN_NAV : isStorekeeper ? STOREKEEPER_NAV : user?.role === 'sales' ? SALES_NAV : NAV;
   const bestMatch = nav
     .flatMap((g) => g.items)
     .map((i) => i.href)

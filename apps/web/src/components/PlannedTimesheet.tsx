@@ -12,7 +12,7 @@ interface Proposal {
   key: string; date: string; personId: string; personName: string; photoThumbUrl: string | null;
   worksiteId: string; worksiteRef: string; worksiteTitle: string;
   slots: { start: string; end: string; allDay: boolean }[]; hours: number; pauseMinutes: number;
-  state: 'open' | 'covered'; covered?: { hours: number | null; status: string };
+  state: 'open' | 'covered'; covered?: { hours: number | null; status: string; source?: string | null; worksiteRef?: string | null };
 }
 interface PlannedData { items: Proposal[]; summary: { open: number; covered: number; hours: number }; perDay: Record<string, number> }
 
@@ -172,7 +172,10 @@ export function PlannedTimesheet({ onChanged }: { onChanged: () => void }) {
                             </>
                           ) : (
                             <td colSpan={2} className="muted" style={{ textAlign: 'right', fontSize: '0.82rem' }}>
-                              Déjà pointé · {formatHours(i.covered?.hours ?? 0)} ({STATUS_FR[i.covered?.status ?? ''] ?? i.covered?.status})
+                              {i.covered?.source === 'timer' ? <span className="badge ok" style={{ marginRight: '0.4rem' }}>{tr('Pointé dans l’appli')}</span> : tr('Déjà pointé')}
+                              {i.covered?.status === 'running' ? '' : formatHours(i.covered?.hours ?? 0)}
+                              {i.covered?.worksiteRef && i.covered.worksiteRef !== i.worksiteRef ? ` · ${tr('sur')} ${i.covered.worksiteRef}` : ''}
+                              {' '}({STATUS_FR[i.covered?.status ?? ''] ?? i.covered?.status})
                             </td>
                           )}
                         </tr>

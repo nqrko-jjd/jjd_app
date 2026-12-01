@@ -44,7 +44,7 @@ export interface Proposal {
   pauseMinutes: number;
   state: ProposalState;
   /** pointage déjà existant qui couvre cette proposition (état « covered ») */
-  covered?: { hours: number | null; status: string };
+  covered?: { hours: number | null; status: string; source: string | null; worksiteRef: string | null };
 }
 
 const hhmm = (d: Date) => new Intl.DateTimeFormat('fr-BE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Brussels' }).format(d);
@@ -94,8 +94,9 @@ export async function plannedProposals(fromDay: string, toDay: string, opts: { m
   const personIds = [...new Set([...groups.values()].map((g) => g.personId))];
   const [entries, absences] = await Promise.all([
     prisma.timeEntry.findMany({
-      where: { personId: { in: personIds }, date: { gte: dayDate(fromDay), lte: dayDate(toDay) } },
-      select: { personId: true, worksiteId: true, date: true, hours: true, status: true, planningEventId: true },
+      // les pointages de l'appli portent l'heure de départ (pas minuit) : on élargit puis on compare au jour bruxellois
+      where: { personId: { in: personIds }, date: { gte: new Date(dayDate(fromDay).getTime() - 86400000), lt: new Date(dayDate(toDay).getTime() + 2 * 86400000) } },
+      select: { personId: true, worksiteId: true, date: true, hours: true, status: true, planningEventId: true, source: true, worksite: { select: { ref: true } } },
     }),
     prisma.absence.findMany({ where: { personId: { in: personIds }, startsOn: { lte: dayDate(toDay) }, endsOn: { gte: dayDate(fromDay) } }, select: { personId: true, startsOn: true, endsOn: true } }),
   ]);
@@ -105,17 +106,20 @@ export async function plannedProposals(fromDay: string, toDay: string, opts: { m
     const d = dayDate(g.date).getTime();
     // absent (congé, formation) ce jour-là : pas de proposition
     if (absences.some((a) => a.personId === g.personId && a.startsOn.getTime() <= d && a.endsOn.getTime() >= d)) continue;
-    const mine = entries.filter((x) => x.personId === g.personId && x.date && x.date.getTime() === d);
+    const mine = entries.filter((x) => x.personId === g.personId && x.date && brusselsDay(x.date) === g.date);
     // déjà traitée par une proposition précédente (validée, ou « n'a pas travaillé ») : on ne la repropose pas
     if (mine.some((x) => x.planningEventId && g.eventIds.includes(x.planningEventId))) continue;
     const net = netHours(g.raw);
-    const live = mine.find((x) => x.worksiteId === g.worksiteId && x.status !== 'rejected');
+    // l'ouvrier a pointé lui-même ce jour-là (appli ou saisie) : son pointage fait foi, même s'il l'a fait sur un autre chantier
+    // que celui prévu — la proposition du planning ne doit jamais s'y ajouter (sinon heures comptées deux fois)
+    const live = mine.find((x) => x.worksiteId === g.worksiteId && x.status !== 'rejected')
+      ?? mine.find((x) => x.status !== 'rejected' && x.source !== 'planning');
     out.push({
       key: g.key, date: g.date, personId: g.personId, personName: g.personName, photoThumbUrl: g.photoThumbUrl,
       worksiteId: g.worksiteId, worksiteRef: g.worksiteRef, worksiteTitle: g.worksiteTitle, managerId: g.managerId,
       eventIds: g.eventIds, slots: g.slots, hours: net.hours, pauseMinutes: net.pauseMinutes,
       state: live ? 'covered' : 'open',
-      ...(live ? { covered: { hours: live.hours, status: live.status } } : {}),
+      ...(live ? { covered: { hours: live.hours, status: live.status, source: live.source, worksiteRef: live.worksite?.ref ?? null } } : {}),
     });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.worksiteRef.localeCompare(b.worksiteRef) || a.personName.localeCompare(b.personName, 'fr'));

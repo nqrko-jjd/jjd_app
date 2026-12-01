@@ -7,7 +7,7 @@ import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 import { monthlyStatement, teamMonthlyStatement, workerStatementView, workerPayConfig, dayAmountByEntry } from '../lib/statement.js';
-import { plannedProposals, dayDate, type Proposal } from '../lib/planned-time.js';
+import { plannedProposals, dayDate, brusselsDay, type Proposal } from '../lib/planned-time.js';
 import { toCsv, readTableBuffer, pick } from '../lib/table-io.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
@@ -94,6 +94,7 @@ timesheetRouter.post(
       },
     });
     if (entry.worksiteId) await refreshWorksiteStatus(entry.worksiteId, 'timesheet'); // premier pointage : le chantier passe « En cours »
+    await supersedePlanning(personId, entry.startedAt ?? new Date());
     res.status(201).json({ entry, geoFlag, geoDistance, geoInit });
   }),
 );
@@ -338,6 +339,16 @@ timesheetRouter.post(
 /* ------------------------------------------------ pointage « d'après le planning » */
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** L'ouvrier pointe lui-même dans l'appli : un pointage « d'après le planning » déjà validé pour ce jour-là est écarté
+ *  (le pointage de l'appli fait foi), sinon la journée serait payée deux fois. */
+async function supersedePlanning(personId: string, at: Date) {
+  const day = brusselsDay(at);
+  await prisma.timeEntry.updateMany({
+    where: { personId, source: 'planning', status: { not: 'rejected' }, date: dayDate(day) },
+    data: { status: 'rejected', note: `Remplacé par le pointage dans l’appli du ${day.split('-').reverse().join('/')}` },
+  });
+}
 const planningScope = (req: import('express').Request) => (req.user!.role === 'foreman' ? (req.user!.personId ?? '__none__') : undefined);
 
 /** Propositions de pointage tirées du planning pour un jour ou une période (à valider en fin de journée). */

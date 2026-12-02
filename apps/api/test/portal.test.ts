@@ -394,3 +394,19 @@ test('portail : SAV — seulement sur un chantier terminé du client, visible au
   assert.ok(ids.includes(done.id) && !ids.includes(running.id) && !ids.includes(foreign.id));
   assert.equal(sav.requests.filter((r: { worksiteId: string }) => r.worksiteId === done.id).length, 1);
 });
+
+test('portail : le détail d’un devis importé arrive en HTML nettoyé (retours à la ligne gardés, balises dangereuses retirées)', async () => {
+  await prisma.contact.deleteMany({ where: { name: 'ACP Portail HTML — test' } });
+  const acp = await prisma.contact.create({
+    data: { name: 'ACP Portail HTML — test', normalizedName: 'acp portail html test', type: 'client', kind: 'acp', syndicId, source: 'test' },
+  });
+  const ws = await prisma.worksite.create({ data: { ref: `R-PHTML${Date.now()}`, title: 'Devis HTML', acpId: acp.id, source: 'test' } });
+  const quote = await prisma.document.create({ data: { kind: 'quote', direction: 'sale', number: `DEV-HTML-${Date.now()}`, worksiteId: ws.id, status: 'sent' } });
+  await prisma.documentLine.create({
+    data: { documentId: quote.id, position: 1, kind: 'item', label: 'Toiture', description: 'Ligne 1<br />Ligne 2<script>alert(1)</script><span style="font-size:0.875rem">fin</span>', qty: 1, unitPriceHt: 100, totalHt: 100, vatRate: 6 },
+  });
+  const d = await (await fetch(`${base}/api/portal/quotes/${quote.id}`, { headers: auth() })).json();
+  const desc: string = d.quote.lines[0].description;
+  assert.match(desc, /Ligne 1<br \/>Ligne 2/);
+  assert.doesNotMatch(desc, /script|alert/);
+});

@@ -23,6 +23,7 @@ import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, de
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
 import { getCompany } from '../lib/documents.js';
+import { sanitizeLineHtml } from '../lib/sanitize.js';
 import { renderEpcQrDataUrl, isValidBelgianIban } from '../lib/epc-qr.js';
 import { getDocPdfBuffer } from './documents.js';
 
@@ -1240,7 +1241,7 @@ portalRouter.get(
         issuedOn: d.issuedOn, validUntil, expired: d.status === 'sent' && !!validUntil && validUntil.getTime() < Date.now(),
         totalHt: d.totalHt, totalVat: d.totalVat, totalTtc: d.totalTtc,
         terms: d.terms || company.quoteTerms,
-        lines: d.lines.map((l) => ({ id: l.id, kind: l.kind, label: l.label, description: l.description, qty: l.qty, unit: l.unit, unitPriceHt: l.unitPriceHt, totalHt: l.totalHt, vatRate: l.vatRate, optional: l.optional })),
+        lines: d.lines.map((l) => ({ id: l.id, kind: l.kind, label: sanitizeLineHtml(l.label), description: l.description ? sanitizeLineHtml(l.description) : null, qty: l.qty, unit: l.unit, unitPriceHt: l.unitPriceHt, totalHt: l.totalHt, vatRate: l.vatRate, optional: l.optional })),
       },
       worksite: d.worksite ? {
         id: d.worksite.id, ref: d.worksite.ref, title: d.worksite.title, stage: clientStage(d.worksite.status),

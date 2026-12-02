@@ -104,11 +104,12 @@ export default function PortalQuote({ params }: { params: Promise<{ id: string }
             <tbody>
               {q.lines.map((l) => {
                 n++;
-                if (l.kind === 'section') return <tr key={l.id} className="sec" style={{ ['--i' as string]: n }}><td colSpan={4}>{l.label}</td></tr>;
-                if (l.kind === 'text') return <tr key={l.id} style={{ ['--i' as string]: n }}><td colSpan={4} className="p-note">{l.label}</td></tr>;
+                if (l.kind === 'section') return <tr key={l.id} className="sec" style={{ ['--i' as string]: n }}><td colSpan={4} dangerouslySetInnerHTML={{ __html: l.label }} /></tr>;
+                if (l.kind === 'text') return <tr key={l.id} style={{ ['--i' as string]: n }}><td colSpan={4} className="p-note" dangerouslySetInnerHTML={{ __html: l.label }} /></tr>;
                 return (
                   <tr key={l.id} className={l.optional ? 'opt' : ''} style={{ ['--i' as string]: n }}>
-                    <td>{l.label}{l.optional && <span className="p-tag grey" style={{ marginLeft: 6 }}>Option</span>}{l.description && <span className="desc">{l.description}</span>}</td>
+                    {/* libellé et détail : HTML de mise en forme déjà nettoyé côté serveur (même règle que le PDF) */}
+                    <td><span dangerouslySetInnerHTML={{ __html: l.label }} />{l.optional && <span className="p-tag grey" style={{ marginLeft: 6 }}>Option</span>}{l.description && <span className="desc" dangerouslySetInnerHTML={{ __html: l.description }} />}</td>
                     <td className="r hide-sm">{qty(l.qty)} {l.unit ?? ''}</td>
                     <td className="r hide-sm">{eur(l.unitPriceHt)}</td>
                     <td className="r"><b>{eur(l.totalHt)}</b></td>

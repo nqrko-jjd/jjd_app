@@ -130,7 +130,7 @@ function ImportExportTab() {
 }
 
 interface UserRow {
-  id: string; email: string; role: string; active: boolean; portalAccess: string;
+  id: string; email: string; role: string; active: boolean; portalAccess: string; portalRole: string | null; isPortfolio: boolean;
   lastLoginAt: string | null; label: string; link: string | null; personId: string | null;
   photoThumbUrl: string | null;
 }
@@ -156,6 +156,10 @@ function UsersTab() {
 
   async function setRole(id: string, role: string) {
     await api(`/api/users/${id}`, { method: 'PATCH', body: { role } });
+    reload();
+  }
+  async function setGerant(id: string, gerant: boolean) {
+    try { await api(`/api/users/${id}`, { method: 'PATCH', body: { portalRole: gerant ? 'gerant' : null } }); } catch (e) { setMsg((e as Error).message); }
     reload();
   }
   async function setActive(id: string, active: boolean) {
@@ -219,6 +223,13 @@ function UsersTab() {
                 <td>
                   <Avatar src={u.photoThumbUrl} label={u.label} />
                   {u.link ? <a href={u.link}>{u.label}</a> : u.label}
+                  {u.role === 'client' && u.isPortfolio && u.portalRole !== 'gestionnaire' && (
+                    <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', marginTop: '0.2rem' }} title="Le gérant ajoute ses gestionnaires depuis son espace client, choisit leurs immeubles et leurs droits.">
+                      <input type="checkbox" checked={u.portalRole === 'gerant'} onChange={(e) => setGerant(u.id, e.target.checked)} />
+                      Gérant (gère son équipe)
+                    </label>
+                  )}
+                  {u.portalRole === 'gestionnaire' && <div className="muted" style={{ fontSize: '0.78rem' }}>Gestionnaire · invité par son gérant</div>}
                 </td>
                 <td className="muted" style={{ fontSize: '0.85rem' }}>{loginLabel(u.email)}</td>
                 <td>

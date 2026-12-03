@@ -133,10 +133,17 @@ export default function PortalQuote({ params }: { params: Promise<{ id: string }
               <div className="total">{eur(q.totalTtc)}<small>TVAC</small></div>
               <p className="p-note">{running ? 'Complément au chantier en cours : après votre accord, l’équipe l’intègre au planning.' : 'Après votre accord, JJD vous propose des dates d’intervention sous 48 h.'}</p>
               <Tracker stage={Math.max(1, w?.stage ?? 1)} />
+              {me?.canValidate === false ? (
+                <>
+                  <p className="p-note">Seul votre gérant peut accepter ou décliner ce devis. Vous pouvez le lire et poser une question à JJD.</p>
+                  <button type="button" className="p-btn-line" onClick={() => setModal('question')}><MessageCircle size={16} /> Poser une question</button>
+                </>
+              ) : (<>
               <label className="agree"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> J’ai lu ce devis et j’en accepte le contenu et les conditions.</label>
               <button type="button" className="p-btn-primary p-btn-gold" disabled={!agree || busy} onClick={accept}>{busy ? 'Envoi…' : 'Accepter le devis'}</button>
               <button type="button" className="p-btn-line" onClick={() => setModal('question')}><MessageCircle size={16} /> Poser une question</button>
               <button type="button" className="linkish" onClick={() => setModal('decline')}>Décliner ce devis</button>
+              </>)}
             </>
           ) : (
             <>
@@ -151,7 +158,7 @@ export default function PortalQuote({ params }: { params: Promise<{ id: string }
         </aside>
       </div>
 
-      {open && <div className="p-mob-decide"><b>{eur(q.totalTtc)}</b><a href="#decision" className="p-btn-primary p-btn-gold">Accepter…</a></div>}
+      {open && me?.canValidate !== false && <div className="p-mob-decide"><b>{eur(q.totalTtc)}</b><a href="#decision" className="p-btn-primary p-btn-gold">Accepter…</a></div>}
 
       {modal && (
         <div className="p-modal-scrim" onClick={() => setModal(null)}>

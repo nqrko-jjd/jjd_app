@@ -410,3 +410,61 @@ test('portail : le détail d’un devis importé arrive en HTML nettoyé (retour
   assert.match(desc, /Ligne 1<br \/>Ligne 2/);
   assert.doesNotMatch(desc, /script|alert/);
 });
+
+async function loginAs(email: string) {
+  const link = await (await fetch(`${base}/api/portal/request-link`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) })).json();
+  const v = await (await fetch(`${base}/api/portal/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: link.devToken }) })).json();
+  return { authorization: `Bearer ${v.token}`, 'content-type': 'application/json' };
+}
+
+test('portail : le gérant ajoute un gestionnaire limité à ses immeubles et à ses droits', async () => {
+  await prisma.user.deleteMany({ where: { email: { in: ['gerant@portal.test', 'gest@portal.test'] } } });
+  await prisma.contact.deleteMany({ where: { name: { in: ['ACP Équipe A — test', 'ACP Équipe B — test'] } } });
+  const mk = (n: string) => prisma.contact.create({ data: { name: n, normalizedName: n.toLowerCase(), type: 'client', kind: 'acp', syndicId, source: 'test' } });
+  const [a, b] = [await mk('ACP Équipe A — test'), await mk('ACP Équipe B — test')];
+  const wsA = await prisma.worksite.create({ data: { ref: `R-TEAMA${Date.now()}`, title: 'Chantier A', acpId: a.id, source: 'test' } });
+  const wsB = await prisma.worksite.create({ data: { ref: `R-TEAMB${Date.now()}`, title: 'Chantier B', acpId: b.id, source: 'test' } });
+
+  // un compte syndic sans rôle n'a pas accès à l'équipe ; JJD désigne ensuite le gérant
+  await prisma.user.create({ data: { email: 'gerant@portal.test', passwordHash: 'x', role: 'client', syndicId } });
+  let g = await loginAs('gerant@portal.test');
+  assert.equal((await fetch(`${base}/api/portal/team`, { headers: g })).status, 403);
+  await prisma.user.update({ where: { email: 'gerant@portal.test' }, data: { portalRole: 'gerant' } });
+  g = await loginAs('gerant@portal.test');
+  const team = await (await fetch(`${base}/api/portal/team`, { headers: g })).json();
+  assert.ok(team.buildings.some((x: { id: string }) => x.id === a.id) && team.buildings.some((x: { id: string }) => x.id === b.id));
+
+  // un immeuble d'un autre syndic est ignoré
+  const other = await prisma.contact.create({ data: { name: 'ACP Équipe Autre — test', normalizedName: 'acp equipe autre test', type: 'client', kind: 'acp', source: 'test' } });
+  const add = await fetch(`${base}/api/portal/team`, { method: 'POST', headers: g, body: JSON.stringify({ email: 'gest@portal.test', name: 'Gestionnaire Test', canValidate: false, canRequest: false, buildingIds: [a.id, other.id] }) });
+  assert.equal(add.status, 201);
+  const member = (await add.json()).member;
+  assert.deepEqual(member.buildingIds, [a.id]);
+  assert.equal((await fetch(`${base}/api/portal/team`, { method: 'POST', headers: g, body: JSON.stringify({ email: 'gest@portal.test', buildingIds: [a.id] }) })).status, 409);
+
+  // le gestionnaire ne voit que son immeuble, ne gère pas d'équipe, ne valide pas, ne demande pas
+  const m = await loginAs('gest@portal.test');
+  const me = (await (await fetch(`${base}/api/portal/me`, { headers: m })).json()).user;
+  assert.equal(me.teamRole, 'gestionnaire');
+  assert.equal(me.canValidate, false);
+  assert.equal((await fetch(`${base}/api/portal/team`, { headers: m })).status, 403);
+  assert.equal((await fetch(`${base}/api/portal/worksites/${wsA.id}/messages`, { headers: m })).status, 200);
+  assert.equal((await fetch(`${base}/api/portal/worksites/${wsB.id}/messages`, { headers: m })).status, 404);
+  const quote = await prisma.document.create({ data: { kind: 'quote', direction: 'sale', number: `DEV-TEAM-${Date.now()}`, worksiteId: wsA.id, status: 'sent' } });
+  assert.equal((await fetch(`${base}/api/portal/quotes/${quote.id}/accept`, { method: 'POST', headers: m, body: '{}' })).status, 403);
+  assert.equal((await fetch(`${base}/api/portal/requests`, { method: 'POST', headers: m, body: JSON.stringify({ title: 'Fuite en cave', buildingId: a.id }) })).status, 403);
+  const reqs = await (await fetch(`${base}/api/portal/requests/context?buildingId=${b.id}`, { headers: m })).status;
+  assert.equal(reqs, 403);
+
+  // le gérant élargit puis donne le droit de valider
+  const upd = await fetch(`${base}/api/portal/team/${member.id}`, { method: 'PATCH', headers: g, body: JSON.stringify({ buildingIds: [a.id, b.id], canValidate: true }) });
+  assert.equal(upd.status, 200);
+  assert.equal((await fetch(`${base}/api/portal/worksites/${wsB.id}/messages`, { headers: m })).status, 200);
+  assert.equal((await fetch(`${base}/api/portal/quotes/${quote.id}/accept`, { method: 'POST', headers: m, body: '{}' })).status, 200);
+
+  // retirer l'accès : le compte ne peut plus se connecter ; un autre gérant ne le voit pas
+  assert.equal((await fetch(`${base}/api/portal/team/${member.id}`, { method: 'DELETE', headers: g })).status, 200);
+  assert.equal((await fetch(`${base}/api/portal/me`, { headers: m })).status, 401);
+  // un gestionnaire ne peut pas être nommé gérant sans le retirer de l'équipe (règle côté bureau : voir users.ts)
+  await prisma.user.deleteMany({ where: { email: { in: ['gerant@portal.test', 'gest@portal.test'] } } });
+});

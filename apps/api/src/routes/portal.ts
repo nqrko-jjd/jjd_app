@@ -275,6 +275,9 @@ portalRouter.get(
         isSyndic: !!u.syndicId,
         isPromoter: !!u.promoterId,
         access: u.access,
+        teamRole: u.teamRole,
+        canValidate: u.canValidate,
+        canRequest: u.canRequest,
         scopeLabel: u.buildingName ?? (u.syndicId || u.promoterId ? 'Portefeuille' : null),
         // syndic/promoteur : portefeuille d'immeubles/projets — building : résident d'un immeuble — client : particulier, projet(s) en direct
         scope: u.syndicId ? 'syndic' : u.promoterId ? 'promoter' : u.buildingId ? 'building' : 'client',
@@ -910,6 +913,7 @@ portalRouter.get(
 async function respondToQuote(req: Request, res: Response, decision: 'accepted' | 'declined') {
   const u = req.portalUser!;
   if (!portalFull(u)) throw new HttpError(403, 'Accès limité — seul un accès complet permet de répondre à un devis');
+  if (!u.canValidate) throw new HttpError(403, 'Vous n’avez pas le droit de valider un devis. Demandez à votre gérant.');
   const doc = await prisma.document.findFirst({
     where: { id: req.params.id!, kind: 'quote', worksite: worksiteScope(u) },
     include: { worksite: { select: { id: true, ref: true } } },
@@ -998,6 +1002,7 @@ portalRouter.post(
   requirePortal,
   asyncHandler(async (req, res) => {
     const u = req.portalUser!;
+    if (!u.canRequest) throw new HttpError(403, 'Vous n’avez pas le droit d’introduire une demande. Demandez à votre gérant.');
     const input = z.object({
       title: z.string().trim().min(3),
       requestKey: z.string().uuid().optional(),
@@ -1130,6 +1135,7 @@ portalRouter.get('/sav', requirePortal, asyncHandler(async (req, res) => {
 
 portalRouter.post('/worksites/:id/sav', requirePortal, asyncHandler(async (req, res) => {
   const u = req.portalUser!;
+  if (!u.canRequest) throw new HttpError(403, 'Vous n’avez pas le droit d’introduire une demande. Demandez à votre gérant.');
   const input = z.object({
     description: z.string().trim().min(10, 'Décrivez le problème en quelques mots.').max(4000),
     urgency: z.enum(['normal', 'soon', 'urgent']).default('normal'),
@@ -1291,3 +1297,108 @@ portalRouter.get(
     res.json({ number: d.number, title: d.worksite?.title ?? null, amount, paid: d.status === 'paid' || amount === 0, dueOn: d.dueOn, beneficiary: company.name, iban, communication, structured: !!d.structuredComm, qr });
   }),
 );
+
+
+/* ------------------------------------------------------------ équipe du syndic / promoteur (gérant) */
+
+/** Seul un gérant (désigné par JJD) gère l'équipe ; elle est rattachée à son syndic ou promoteur. */
+function requireGerant(u: PortalUser) {
+  if (u.teamRole !== 'gerant') throw new HttpError(403, 'Réservé au gérant du compte.');
+}
+const teamOwner = (u: PortalUser) => (u.syndicId ? { syndicId: u.syndicId } : { promoterId: u.promoterId });
+
+const memberInput = z.object({
+  name: z.string().trim().max(120).optional(),
+  access: z.enum(['full', 'limited']).default('full'),
+  canValidate: z.boolean().default(false),
+  canRequest: z.boolean().default(true),
+  buildingIds: z.array(z.string()).max(500).default([]),
+});
+
+/** N'accepte que des immeubles du portefeuille du gérant. */
+async function ownBuildingIds(u: PortalUser, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await prisma.contact.findMany({ where: { AND: [buildingScope(u), { id: { in: ids } }] }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+function shapeMember(m: { id: string; email: string; portalName: string | null; active: boolean; portalAccess: string; portalCanValidate: boolean; portalCanRequest: boolean; lastLoginAt: Date | null; portalBuildings: { buildingId: string }[] }) {
+  return {
+    id: m.id, email: m.email, name: m.portalName ?? '', active: m.active, access: m.portalAccess === 'limited' ? 'limited' : 'full',
+    canValidate: m.portalCanValidate, canRequest: m.portalCanRequest, lastLoginAt: m.lastLoginAt,
+    buildingIds: m.portalBuildings.map((b) => b.buildingId),
+  };
+}
+
+portalRouter.get('/team', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  requireGerant(u);
+  const [members, buildings] = await Promise.all([
+    prisma.user.findMany({ where: { role: 'client', portalRole: 'gestionnaire', ...teamOwner(u) }, orderBy: { createdAt: 'asc' }, include: { portalBuildings: { select: { buildingId: true } } } }),
+    prisma.contact.findMany({ where: buildingScope(u), select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 1000 }),
+  ]);
+  res.json({ members: members.map(shapeMember), buildings });
+}));
+
+portalRouter.post('/team', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  requireGerant(u);
+  const input = memberInput.extend({ email: z.string().trim().email() }).parse(req.body);
+  const email = input.email.toLowerCase();
+  if (await prisma.user.findUnique({ where: { email } })) throw new HttpError(409, 'Cette adresse e-mail a déjà un compte.');
+  const ids = await ownBuildingIds(u, input.buildingIds);
+  const member = await prisma.user.create({
+    data: {
+      email, passwordHash: await hashPassword(nanoid(24)), role: 'client',
+      ...teamOwner(u), portalRole: 'gestionnaire', portalName: input.name || null, portalAccess: input.access,
+      portalCanValidate: input.canValidate, portalCanRequest: input.canRequest, invitedById: u.id,
+      portalBuildings: { create: ids.map((buildingId) => ({ buildingId })) },
+    },
+    include: { portalBuildings: { select: { buildingId: true } } },
+  });
+  await prisma.auditLog.create({ data: { action: 'portal_team_add', entity: 'user', entityId: member.id, meta: { by: u.label, email } } });
+  await sendMail(
+    email,
+    'Votre accès à l’espace client JJD Consult',
+    `Bonjour${input.name ? ` ${input.name}` : ''},\n\n${u.label} vous a ouvert un accès à l’espace client JJD Consult.\n\nPour vous connecter, rendez-vous sur ${env.webUrl}/portail/connexion et saisissez votre adresse e-mail : un lien de connexion vous sera envoyé.\n\nJJD Consult`,
+  ).catch(() => undefined);
+  res.status(201).json({ member: shapeMember(member) });
+}));
+
+async function ownMember(u: PortalUser, id: string) {
+  const m = await prisma.user.findFirst({ where: { id, role: 'client', portalRole: 'gestionnaire', ...teamOwner(u) }, include: { portalBuildings: { select: { buildingId: true } } } });
+  if (!m) throw new HttpError(404, 'Gestionnaire introuvable');
+  return m;
+}
+
+portalRouter.patch('/team/:id', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  requireGerant(u);
+  const m = await ownMember(u, req.params.id!);
+  const input = memberInput.partial().extend({ active: z.boolean().optional() }).parse(req.body);
+  const data: Record<string, unknown> = {};
+  if (input.name !== undefined) data.portalName = input.name || null;
+  if (input.access !== undefined) data.portalAccess = input.access;
+  if (input.canValidate !== undefined) data.portalCanValidate = input.canValidate;
+  if (input.canRequest !== undefined) data.portalCanRequest = input.canRequest;
+  if (input.active !== undefined) data.active = input.active;
+  if (input.buildingIds) {
+    const ids = await ownBuildingIds(u, input.buildingIds);
+    await prisma.portalUserBuilding.deleteMany({ where: { userId: m.id } });
+    await prisma.portalUserBuilding.createMany({ data: ids.map((buildingId) => ({ userId: m.id, buildingId })) });
+  }
+  if (Object.keys(data).length) await prisma.user.update({ where: { id: m.id }, data });
+  const fresh = await ownMember(u, m.id);
+  await prisma.auditLog.create({ data: { action: 'portal_team_update', entity: 'user', entityId: m.id, meta: { by: u.label } } });
+  res.json({ member: shapeMember(fresh) });
+}));
+
+/** Retire l'accès : le compte est désactivé (réactivable) plutôt que supprimé. */
+portalRouter.delete('/team/:id', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  requireGerant(u);
+  const m = await ownMember(u, req.params.id!);
+  await prisma.user.update({ where: { id: m.id }, data: { active: false } });
+  await prisma.auditLog.create({ data: { action: 'portal_team_remove', entity: 'user', entityId: m.id, meta: { by: u.label } } });
+  res.json({ ok: true });
+}));

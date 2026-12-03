@@ -34,6 +34,8 @@ function Sav() {
         <ErrorState message={error} onRetry={reload} />
       ) : !data ? (
         <SkeletonRows rows={4} height={72} />
+      ) : chosen && me.canRequest === false ? (
+        <div className="p-card p-card-pad" style={{ maxWidth: 560 }}><p>Votre compte ne peut pas introduire de demande de SAV. Demandez à votre gérant, ou écrivez à JJD depuis la messagerie.</p></div>
       ) : chosen ? (
         <SavForm key={chosen.id} worksite={chosen} contactName={me.label} onSent={reload} />
       ) : data.worksites.length === 0 ? (

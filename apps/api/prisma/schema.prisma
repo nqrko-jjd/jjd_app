@@ -76,6 +76,14 @@ model User {
   residentOfId String? // compte "résident" -> limité à un immeuble/ACP (non unique : plusieurs résidents peuvent partager un immeuble)
   residentOf   Contact?  @relation("ResidentOfAcp", fields: [residentOfId], references: [id])
   portalAccess String    @default("full") // full | limited (limited = suivi/photos/messages, sans devis/factures/montants)
+  // Équipe d'un syndic / promoteur : null = ancien comportement (voit tout le portefeuille, sans gérer d'équipe) ;
+  // 'gerant' = désigné par JJD, ajoute ses gestionnaires ; 'gestionnaire' = limité aux immeubles de PortalUserBuilding.
+  portalRole        String?
+  portalName        String? // nom affiché d'un gestionnaire invité (pas de fiche contact)
+  portalCanValidate Boolean @default(true) // peut accepter / décliner un devis
+  portalCanRequest  Boolean @default(true) // peut introduire une demande d'intervention ou de SAV
+  invitedById       String?
+  portalBuildings   PortalUserBuilding[]
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
 
@@ -339,6 +347,7 @@ model Contact {
   acpKeyContacts   BuildingContact[] @relation("AcpKeyContact")
   acpUnits         BuildingUnit[]    @relation("AcpUnit")
   residentUsers    User[]            @relation("ResidentOfAcp")
+  portalMembers    PortalUserBuilding[] @relation("PortalUserBuildingAcp")
   contactPersons   ContactPerson[]
   paidPeople       Person[]          @relation("PersonPayee")
 
@@ -2048,4 +2057,17 @@ model PaymentCard {
   updatedAt  DateTime  @updatedAt
 
   @@unique([network, last4])
+}
+
+/// Immeubles attribués à un gestionnaire d'un syndic / promoteur (compte portail `portalRole = 'gestionnaire'`).
+model PortalUserBuilding {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buildingId String
+  building   Contact  @relation("PortalUserBuildingAcp", fields: [buildingId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([buildingId])
 }

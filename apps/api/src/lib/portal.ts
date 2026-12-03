@@ -13,6 +13,12 @@ export interface PortalUser {
   buildingId: string | null;
   buildingName: string | null;
   access: 'full' | 'limited';
+  /** 'gerant' : désigné par JJD, gère l'équipe de son syndic/promoteur ; 'gestionnaire' : limité aux immeubles ci-dessous. */
+  teamRole: 'gerant' | 'gestionnaire' | null;
+  /** gestionnaire : immeubles attribués (null = pas de restriction). */
+  buildingIds: string[] | null;
+  canValidate: boolean;
+  canRequest: boolean;
   label: string;
   locale: string;
 }
@@ -54,8 +60,10 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
   try {
     const p = jwt.verify(h.slice(7), env.jwtSecret) as { sub: string; portal?: boolean };
     if (!p.portal) return next();
-    const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true } });
+    const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true, portalBuildings: { select: { buildingId: true } } } });
     if (u && u.active && u.role === 'client' && !demoPortalBlocked(u.email)) {
+      // le rôle d'équipe n'a de sens que pour un compte syndic / promoteur
+      const teamRole = (u.syndicId || u.promoterId) && (u.portalRole === 'gerant' || u.portalRole === 'gestionnaire') ? u.portalRole : null;
       req.portalUser = {
         id: u.id,
         email: u.email,
@@ -65,7 +73,11 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
         buildingId: u.residentOfId,
         buildingName: u.residentOf?.name ?? null,
         access: u.portalAccess === 'limited' ? 'limited' : 'full',
-        label: u.syndic?.name ?? u.promoter?.name ?? u.contact?.name ?? u.residentOf?.name ?? u.email,
+        teamRole,
+        buildingIds: teamRole === 'gestionnaire' ? u.portalBuildings.map((b) => b.buildingId) : null,
+        canValidate: u.portalCanValidate,
+        canRequest: u.portalCanRequest,
+        label: u.portalName ?? u.syndic?.name ?? u.promoter?.name ?? u.contact?.name ?? u.residentOf?.name ?? u.email,
         locale: u.locale,
       };
     }
@@ -85,6 +97,7 @@ const ACP_KINDS = ['acp', 'developer'];
 /** Clause Prisma : les chantiers visibles par ce client. */
 export function worksiteScope(u: PortalUser): object {
   if (u.buildingId) return { acpId: u.buildingId };
+  if (u.buildingIds) return { acpId: { in: u.buildingIds }, acp: u.syndicId ? { syndicId: u.syndicId } : { promoterId: u.promoterId } };
   if (u.syndicId) return { acp: { syndicId: u.syndicId } };
   if (u.promoterId) return { acp: { promoterId: u.promoterId } };
   // client, ACP… et toute personne listée comme contact du chantier ou de l'immeuble (un gestionnaire de syndic
@@ -96,6 +109,7 @@ export function worksiteScope(u: PortalUser): object {
 /** Clause Prisma (contre `Contact`) : les immeubles/ACP/projets visibles par ce client. */
 export function buildingScope(u: PortalUser): object {
   if (u.buildingId) return { id: u.buildingId };
+  if (u.buildingIds) return { id: { in: u.buildingIds }, kind: { in: ACP_KINDS }, ...(u.syndicId ? { syndicId: u.syndicId } : { promoterId: u.promoterId }) };
   if (u.syndicId) return { syndicId: u.syndicId, kind: { in: ACP_KINDS } };
   if (u.promoterId) return { promoterId: u.promoterId, kind: { in: ACP_KINDS } };
   return { OR: [{ id: u.contactId, kind: { in: ACP_KINDS } }, { acpWorksites: { some: { clientId: u.contactId } } }, ...(u.contactId ? [{ kind: { in: ACP_KINDS }, acpKeyContacts: { some: { contactId: u.contactId } } }, { kind: { in: ACP_KINDS }, acpWorksites: { some: { contacts: { some: { contactId: u.contactId } } } } }] : [])] };

@@ -51,7 +51,7 @@ export async function portalBlobUrl(path: string): Promise<string> {
 }
 
 interface Me {
-  email: string; label: string; isSyndic: boolean; isPromoter: boolean; access: 'full' | 'limited'; scopeLabel: string | null;
+  email: string; label: string; isSyndic: boolean; isPromoter: boolean; access: 'full' | 'limited'; teamRole?: 'gerant' | 'gestionnaire' | null; canValidate?: boolean; canRequest?: boolean; scopeLabel: string | null;
   scope: 'syndic' | 'promoter' | 'building' | 'client';
   locale?: string;
 }

@@ -106,6 +106,11 @@ function DemandeInner() {
   }, [step]);
 
   if (loading || !me) return null;
+  if (me.canRequest === false) return (
+    <PortalShell title="Nouvelle demande" subtitle="Votre compte ne peut pas introduire de demande.">
+      <div className="p-card p-card-pad" style={{ maxWidth: 560 }}><p>Demandez à votre gérant d’introduire cette demande, ou écrivez directement à JJD depuis la messagerie.</p></div>
+    </PortalShell>
+  );
 
   const selectedBuilding = buildings.find((b) => b.id === f.buildingId) ?? null;
   const needsBuilding = !!(me.isSyndic || me.isPromoter || buildings.length);

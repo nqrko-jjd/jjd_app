@@ -44,6 +44,8 @@ usersRouter.get(
         role: u.role,
         active: u.active,
         portalAccess: u.portalAccess,
+        portalRole: u.portalRole,
+        isPortfolio: !!(u.syndicId || u.promoterId),
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
         label: label(u),
@@ -87,7 +89,7 @@ usersRouter.patch(
   '/:id',
   requireAuth('admin'),
   asyncHandler(async (req, res) => {
-    const { role, active, portalAccess, personId } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null };
+    const { role, active, portalAccess, personId, portalRole } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null; portalRole?: string | null };
     if (req.params.id === req.user!.id && (active === false || (role && role !== 'admin'))) {
       throw new HttpError(409, 'Impossible de te désactiver ou de changer ton propre rôle depuis cet écran.');
     }
@@ -98,6 +100,19 @@ usersRouter.patch(
     }
     if (active !== undefined) data.active = !!active;
     if (portalAccess !== undefined) data.portalAccess = portalAccess === 'limited' ? 'limited' : 'full';
+    // « gérant » : désigné ici par JJD, uniquement pour un compte syndic / promoteur (il gère ensuite ses gestionnaires)
+    if (portalRole !== undefined) {
+      const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { role: true, syndicId: true, promoterId: true, portalRole: true } });
+      if (!target) throw new HttpError(404, 'Compte introuvable');
+      if (portalRole === 'gerant') {
+        if (target.role !== 'client' || !(target.syndicId || target.promoterId)) throw new HttpError(422, 'Seul un compte syndic ou promoteur peut être gérant.');
+        if (target.portalRole === 'gestionnaire') throw new HttpError(422, 'Ce compte est un gestionnaire : retirez-le de l’équipe avant de le nommer gérant.');
+        data.portalRole = 'gerant';
+        data.portalAccess = 'full';
+      } else if (portalRole === null) {
+        if (target.portalRole === 'gerant') data.portalRole = null;
+      } else throw new HttpError(422, 'Rôle portail invalide');
+    }
     // relier le compte à sa fiche Équipe (ou le détacher : null) — ex. compte melvina@ ↔ fiche Melvina
     if (personId !== undefined) {
       if (personId) {
@@ -108,7 +123,7 @@ usersRouter.patch(
       data.personId = personId || null;
     }
     const user = await prisma.user.update({ where: { id: req.params.id }, data });
-    res.json({ user: { id: user.id, role: user.role, active: user.active, portalAccess: user.portalAccess } });
+    res.json({ user: { id: user.id, role: user.role, active: user.active, portalAccess: user.portalAccess, portalRole: user.portalRole } });
   }),
 );
 

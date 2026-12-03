@@ -4,13 +4,13 @@ import { UI_LANGUAGES, isUiLocale } from '@/lib/ui-language';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { portalApi, usePortal } from '@/lib/portal';
-import { LayoutGrid, Building2, Wrench, FileText, CalendarDays, FolderOpen, MessageSquare, Menu, X, LogOut, KeyRound, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { LayoutGrid, Building2, Wrench, FileText, CalendarDays, FolderOpen, MessageSquare, Menu, X, LogOut, KeyRound, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 
 /** Émis par la messagerie quand une conversation vient d'être lue : le compteur se met à jour tout de suite. */
 export const PORTAL_READ_EVENT = 'jjd-portal-read';
 type UnreadThread = { worksiteId: string; title: string; subject?: string; lastMessage: string; unread: number };
 
-type NavItem = { href: string; label: string; ic: LucideIcon; full?: boolean; portfolio?: boolean };
+type NavItem = { href: string; label: string; ic: LucideIcon; full?: boolean; portfolio?: boolean; gerant?: boolean };
 
 const NAV: NavItem[] = [
   { href: '/portail/accueil', label: 'Accueil', ic: LayoutGrid },
@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { href: '/portail/devis', label: 'Devis', ic: FileText, full: true },
   { href: '/portail/planning', label: 'Planning', ic: CalendarDays, portfolio: true },
   { href: '/portail/documents', label: 'Documents', ic: FolderOpen, full: true },
+  { href: '/portail/equipe', label: 'Mon équipe', ic: Users, gerant: true },
   { href: '/portail/mot-de-passe', label: 'Mon mot de passe', ic: KeyRound },
 ];
 
@@ -36,7 +37,7 @@ export function PortalShell({
   const initials = (me?.label ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
   const portfolio = me?.scope === 'syndic' || me?.scope === 'promoter';
   const profileLabel = me?.access === 'limited' ? 'Résident' : me?.scope === 'syndic' ? 'Syndic' : me?.scope === 'promoter' ? 'Promoteur' : 'Particulier';
-  const nav = NAV.filter((n) => (!n.full || me?.access !== 'limited') && (!n.portfolio || portfolio)).map(n => ({...n,label: n.portfolio && me?.scope === 'promoter' && n.href.endsWith('immeubles') ? 'Mes projets' : n.label}));
+  const nav = NAV.filter((n) => (!n.full || me?.access !== 'limited') && (!n.portfolio || portfolio) && (!n.gerant || me?.teamRole === 'gerant')).map(n => ({...n,label: n.portfolio && me?.scope === 'promoter' && n.href.endsWith('immeubles') ? 'Mes projets' : n.label}));
   const primary = nav.filter(n => ['/portail/accueil', '/portail/immeubles', '/portail/interventions', '/portail/messages'].includes(n.href));
   const [unreadThreads, setUnreadThreads] = useState<UnreadThread[]>([]);
   const unread = unreadThreads.reduce((s, t) => s + t.unread, 0);

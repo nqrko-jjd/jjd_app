@@ -3,7 +3,10 @@ import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../lib/auth.js';
 import { Router, type Request, type Response } from 'express';
 import path from 'node:path';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { once } from 'node:events';
+import sharp from 'sharp';
+import { Zip, ZipPassThrough } from 'fflate';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import jwt from 'jsonwebtoken';
@@ -745,6 +748,117 @@ portalRouter.get(
       threadClosed: !!w.thread?.closedAt,
       threadId: w.thread?.id ?? null,
     });
+  }),
+);
+
+/**
+ * Téléchargement des photos/vidéos d'un chantier par le client (une, plusieurs ou toutes, comme sur WhatsApp).
+ * 1) POST …/media/download { ids? } → lien temporaire (15 min) ;  2) GET /media/:token → le fichier ou un zip
+ * construit à la volée (rien n'est stocké). Le lien évite de charger un gros zip en mémoire dans le navigateur :
+ * c'est le navigateur qui télécharge directement, avec sa barre de progression.
+ * Les photos (stockées en .webp) sont rendues en .jpg, lisible partout.
+ */
+interface MediaFile { path: string; name: string; toJpg: boolean; size: number; at: Date }
+const mediaLinks = new Map<string, { files: MediaFile[]; zipName: string; expires: number }>();
+const ZIP_MAX = 3.9 * 1024 ** 3; // le zip sans ZIP64 plafonne à 4 Go
+
+portalRouter.post(
+  '/worksites/:id/media/download',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const u = req.portalUser!;
+    const w = await loadWorksite(u, req.params.id!);
+    const want = Array.isArray(req.body?.ids) ? new Set((req.body.ids as unknown[]).map(String)) : null;
+    const items = [
+      ...w.reports.flatMap((r) => r.photos.map((p) => ({ id: p.id, url: p.url, at: r.date, video: false }))),
+      ...(w.thread?.messages ?? []).filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl)
+        .map((m) => ({ id: m.id, url: m.fileUrl!, at: m.createdAt, video: m.kind === 'video' })),
+    ].filter((i) => !want || want.has(i.id));
+    const root = path.resolve(UPLOADS_DIR);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const used = new Map<string, number>();
+    const files: MediaFile[] = [];
+    for (const i of items) {
+      if (!i.url.startsWith('/uploads/')) continue;
+      const abs = path.resolve(root, i.url.slice('/uploads/'.length));
+      if (!abs.startsWith(root + path.sep) || !existsSync(abs)) continue;
+      const ext0 = path.extname(abs).toLowerCase();
+      const toJpg = !i.video && ext0 === '.webp';
+      const d = new Date(i.at);
+      // date et heure de Bruxelles dans le nom : les fichiers se rangent dans l'ordre du chantier
+      const local = new Date(d.toLocaleString('en-US', { timeZone: 'Europe/Brussels' }));
+      const base = `${w.ref}_${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}_${pad(local.getHours())}h${pad(local.getMinutes())}`;
+      const n = (used.get(base) ?? 0) + 1;
+      used.set(base, n);
+      files.push({ path: abs, name: `${base}${n > 1 ? `_${n}` : ''}${toJpg ? '.jpg' : ext0}`, toJpg, size: statSync(abs).size, at: d });
+    }
+    if (!files.length) throw new HttpError(422, 'Aucune photo à télécharger.');
+    if (files.length > 1 && files.reduce((t, f) => t + f.size, 0) > ZIP_MAX) {
+      throw new HttpError(413, 'Trop volumineux pour un seul fichier (plus de 4 Go) : sélectionnez une partie des photos et vidéos.');
+    }
+    for (const [k, v] of mediaLinks) if (v.expires < Date.now()) mediaLinks.delete(k);
+    const token = nanoid(32);
+    mediaLinks.set(token, { files, zipName: `${w.ref}_photos.zip`, expires: Date.now() + 15 * 60_000 });
+    res.json({ url: `/jjd-api/api/portal/media/${token}`, count: files.length });
+  }),
+);
+
+portalRouter.get(
+  '/media/:token',
+  asyncHandler(async (req, res) => {
+    const link = mediaLinks.get(req.params.token!);
+    if (!link || link.expires < Date.now()) {
+      res.status(410).type('text/plain; charset=utf-8').send('Lien expiré : relancez le téléchargement depuis le portail.');
+      return;
+    }
+    const disposition = (name: string) => `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"`;
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Cache-Control', 'no-store');
+    if (link.files.length === 1) {
+      const f = link.files[0]!;
+      res.setHeader('Content-Disposition', disposition(f.name));
+      if (f.toJpg) {
+        res.type('image/jpeg').send(await sharp(f.path).jpeg({ quality: 92 }).toBuffer());
+      } else {
+        res.type(path.extname(f.name)).setHeader('Content-Length', String(f.size));
+        createReadStream(f.path).pipe(res);
+      }
+      return;
+    }
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', disposition(link.zipName));
+    let aborted = false;
+    req.on('close', () => { if (!res.writableEnded) aborted = true; });
+    const zip = new Zip((err, chunk, final) => {
+      if (err) { res.destroy(err); return; }
+      res.write(chunk);
+      if (final) res.end();
+    });
+    for (const f of link.files) {
+      if (aborted) break;
+      try {
+        // conversion avant d'ouvrir l'entrée : une photo illisible est sautée sans laisser d'entrée cassée dans le zip
+        const jpg = f.toJpg ? new Uint8Array(await sharp(f.path).jpeg({ quality: 92 }).toBuffer()) : null;
+        const entry = new ZipPassThrough(f.name); // stocké sans recompression : photos et vidéos sont déjà compressées
+        entry.mtime = f.at; // date de la photo, pas celle du téléchargement
+        zip.add(entry);
+        if (jpg) {
+          entry.push(jpg, true);
+        } else {
+          for await (const chunk of createReadStream(f.path)) {
+            entry.push(new Uint8Array(chunk as Buffer));
+            if (res.writableNeedDrain) await once(res, 'drain');
+            if (aborted) break;
+          }
+          entry.push(new Uint8Array(0), true);
+        }
+        if (res.writableNeedDrain) await once(res, 'drain');
+      } catch {
+        // fichier illisible : on passe au suivant plutôt que de casser tout le zip
+      }
+    }
+    if (aborted) { res.destroy(); return; }
+    zip.end();
   }),
 );
 

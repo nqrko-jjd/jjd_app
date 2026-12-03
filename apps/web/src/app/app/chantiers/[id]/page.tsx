@@ -14,6 +14,7 @@ import { FormModal, toDateInput, type FieldDef } from '@/components/FormModal';
 import MessagingWorkspace from '@/components/MessagingWorkspace';
 import { WorksiteTasks } from '@/components/WorksiteTasks';
 import { WorksiteFiles } from '@/components/WorksiteFiles';
+import { WorksiteMediaGallery } from '@/components/WorksiteMediaGallery';
 import { WorksiteMails } from '@/components/WorksiteMails';
 import { useAuth } from '@/lib/auth';
 import { WorksiteLabourDetail } from '@/components/WorksiteLabourDetail';
@@ -495,6 +496,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
             ))}
           </div>
           )}
+          {!isSales && <WorksiteMediaGallery worksiteId={w.id} />}
         </>
       )}
 

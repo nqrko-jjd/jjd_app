@@ -1,0 +1,111 @@
+'use client';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, Circle, Eye, EyeOff, Play } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useApi } from '@/lib/use-api';
+import { formatDateBE } from '@/lib/ui';
+
+interface Media { id: string; kind: string; fileUrl: string | null; thumbUrl: string | null; body: string | null; createdAt: string; sharedWithClient?: boolean; audience?: string }
+
+const PAGE = 120;
+
+/**
+ * Galerie des photos/vidéos du fil du chantier, côté bureau : on sélectionne plusieurs médias
+ * (ou tous) et on les rend visibles / invisibles pour le client en une fois.
+ */
+export function WorksiteMediaGallery({ worksiteId }: { worksiteId: string }) {
+  const { data, reload } = useApi<{ messages: Media[] }>(`/api/worksites/${worksiteId}/thread`);
+  const [filter, setFilter] = useState<'all' | 'shared' | 'hidden'>('all');
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState('');
+
+  const media = useMemo(() => (data?.messages ?? [])
+    .filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl)
+    .reverse(), [data]); // les plus récentes d'abord
+  const visible = (m: Media) => !!m.sharedWithClient || m.audience === 'client';
+  const shown = media.filter((m) => filter === 'all' || (filter === 'shared' ? visible(m) : !visible(m)));
+  const nShared = media.filter(visible).length;
+
+  if (!data || media.length === 0) return null;
+
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function apply(shared: boolean) {
+    // un média posté directement « pour le client » reste visible : seul le partage des médias internes se règle ici
+    const ids = [...sel];
+    setBusy(true); setFlash('');
+    try {
+      const r = await api<{ updated: number }>(`/api/worksites/${worksiteId}/thread/messages/share-bulk`, { method: 'PATCH', body: { ids, shared } });
+      setFlash(`${r.updated} média${r.updated > 1 ? 's' : ''} ${shared ? 'visible' : 'masqué'}${r.updated > 1 ? 's' : ''} pour le client.`);
+      setSel(new Set()); setSelecting(false); reload();
+    } catch (e) { setFlash((e as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="card card-pad" style={{ marginTop: '1.2rem' }}>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.8rem' }}>
+        <div>
+          <strong>Galerie du chantier</strong>
+          <div className="muted" style={{ fontSize: '0.82rem' }}>{media.length} photos et vidéos · {nShared} visibles par le client</div>
+        </div>
+        <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+          <select className="input" style={{ width: 'auto' }} value={filter} onChange={(e) => { setFilter(e.target.value as typeof filter); setLimit(PAGE); }}>
+            <option value="all">Toutes</option>
+            <option value="shared">Visibles par le client</option>
+            <option value="hidden">Non visibles</option>
+          </select>
+          {selecting ? (
+            <>
+              <button className="btn" onClick={() => setSel(new Set(shown.map((m) => m.id)))}>Tout sélectionner ({shown.length})</button>
+              <button className="btn" onClick={() => { setSel(new Set()); setSelecting(false); }}>Annuler</button>
+            </>
+          ) : <button className="btn" onClick={() => setSelecting(true)}>Sélectionner</button>}
+        </div>
+      </div>
+
+      {selecting && (
+        <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.8rem', position: 'sticky', top: 0, zIndex: 2, background: 'var(--card, #fff)', padding: '0.5rem 0' }}>
+          <strong>{sel.size} sélectionné{sel.size > 1 ? 's' : ''}</strong>
+          <button className="btn primary" disabled={busy || !sel.size} onClick={() => apply(true)}><Eye size={14} /> Rendre visible au client</button>
+          <button className="btn" disabled={busy || !sel.size} onClick={() => apply(false)}><EyeOff size={14} /> Masquer au client</button>
+        </div>
+      )}
+      {flash && <p className="muted" role="status" style={{ margin: '0 0 0.8rem', fontSize: '0.85rem' }}>✓ {flash}</p>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 6 }}>
+        {shown.slice(0, limit).map((m) => {
+          const on = sel.has(m.id);
+          const content = (
+            <>
+              {m.kind === 'video'
+                ? <div style={{ width: '100%', aspectRatio: '1', background: '#1d2b26', display: 'grid', placeItems: 'center', color: '#fff', borderRadius: 6 }}><Play size={26} /></div>
+                // eslint-disable-next-line @next/next/no-img-element
+                : <img src={m.thumbUrl ?? m.fileUrl!} alt="" loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 6, display: 'block' }} />}
+              <span title={visible(m) ? 'Visible par le client' : 'Non visible par le client'} style={{ position: 'absolute', left: 4, bottom: 4, background: visible(m) ? 'var(--ok, #2f7d4f)' : 'rgba(0,0,0,.55)', color: '#fff', borderRadius: 999, padding: '1px 6px', fontSize: '0.68rem', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                {visible(m) ? <Eye size={11} /> : <EyeOff size={11} />}{visible(m) ? 'Client' : 'Interne'}
+              </span>
+              {selecting && <span style={{ position: 'absolute', right: 4, top: 4, color: on ? 'var(--primary, #1f6f50)' : '#fff', background: on ? '#fff' : 'rgba(0,0,0,.35)', borderRadius: 999, display: 'grid' }}>{on ? <CheckCircle2 size={20} /> : <Circle size={20} />}</span>}
+            </>
+          );
+          return selecting ? (
+            <button key={m.id} type="button" onClick={() => toggle(m.id)} title={formatDateBE(m.createdAt)}
+              style={{ position: 'relative', padding: 0, border: on ? '3px solid var(--primary, #1f6f50)' : '3px solid transparent', borderRadius: 9, background: 'none', cursor: 'pointer' }}>
+              {content}
+            </button>
+          ) : (
+            <a key={m.id} href={m.fileUrl!} target="_blank" rel="noreferrer" title={formatDateBE(m.createdAt)} style={{ position: 'relative', display: 'block', border: '3px solid transparent' }}>
+              {content}
+            </a>
+          );
+        })}
+      </div>
+      {shown.length > limit && (
+        <div style={{ textAlign: 'center', marginTop: '0.8rem' }}>
+          <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>Afficher plus ({shown.length - limit} restantes)</button>
+        </div>
+      )}
+    </div>
+  );
+}

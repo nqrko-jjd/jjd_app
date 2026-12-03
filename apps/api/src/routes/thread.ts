@@ -461,6 +461,23 @@ threadRouter.post(
   }),
 );
 
+/** Partage (ou retire) d'un coup plusieurs photos/vidéos dans la galerie du client (sélection multiple côté bureau). */
+threadRouter.patch(
+  '/messages/share-bulk',
+  requireAuth(...OFFICE),
+  asyncHandler(async (req, res) => {
+    const thread = await ensureThread(req.params.worksiteId!);
+    const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String).slice(0, 5000) : [];
+    if (!ids.length) throw new HttpError(422, 'Aucune photo sélectionnée');
+    const shared = req.body?.shared !== false;
+    const r = await prisma.message.updateMany({
+      where: { id: { in: ids }, threadId: thread.id, kind: { in: ['photo', 'video'] } },
+      data: { sharedWithClient: shared },
+    });
+    res.json({ updated: r.count, shared });
+  }),
+);
+
 /** Partage (ou retire) une photo/vidéo interne dans la galerie visible du client. */
 threadRouter.patch(
   '/messages/:id/share',

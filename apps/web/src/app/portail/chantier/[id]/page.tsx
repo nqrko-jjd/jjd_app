@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
-import { MessageSquare } from 'lucide-react';
+import { CheckCircle2, Circle, Download, MessageSquare } from 'lucide-react';
 import { SavCard } from '../../sav-parts';
 import { Gallery, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
@@ -55,6 +55,26 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   const full = data?.access !== 'limited';
   const [pay, setPay] = useState<string | null>(null);
   const [gal, setGal] = useState<{ items: GalleryItem[]; index: number } | null>(null);
+  // téléchargement des photos, comme sur WhatsApp : une, une sélection, ou tout d'un coup
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [dl, setDl] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' });
+  const [limit, setLimit] = useState(60);
+  async function download(ids?: string[]) {
+    setDl({ busy: true, msg: '' });
+    try {
+      const r = await portalApi<{ url: string; count: number }>(`/worksites/${id}/media/download`, { method: 'POST', body: ids ? { ids } : {} });
+      // le navigateur télécharge directement (avec sa propre barre de progression), même pour un gros zip
+      const a = document.createElement('a');
+      a.href = r.url; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      setDl({ busy: false, msg: r.count > 1 ? `Préparation de ${r.count} fichiers… le téléchargement démarre.` : '' });
+      if (ids && ids.length > 1) { setSel(new Set()); setSelecting(false); }
+    } catch (e) {
+      setDl({ busy: false, msg: e instanceof Error ? e.message : 'Téléchargement impossible' });
+    }
+  }
+  const toggleSel = (mid: string) => setSel((s) => { const n = new Set(s); if (n.has(mid)) n.delete(mid); else n.add(mid); return n; });
 
   const load = () => portalApi<Data>(`/worksites/${id}`).then((d) => { setData(d); setLoadError(null); }).catch((e) => setLoadError(e instanceof Error ? e.message : 'Erreur'));
   useEffect(() => { if (me) load(); }, [me, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,6 +98,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
     ...data.photos.filter((p) => !p.video).map((p) => ({ ...p, date: p.createdAt })),
   ];
   const openGallery = (id: string) => setGal({ items: galleryItems, index: Math.max(0, galleryItems.findIndex((p) => p.id === id)) });
+  const allMediaIds = [...data.reports.flatMap((r) => r.photos.map((p) => p.id)), ...data.photos.map((p) => p.id)];
 
   const lastMessage = [...data.messages].reverse().find((m) => m.kind !== 'status');
   async function openPdf(docId: string) {
@@ -137,7 +158,31 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
 
             {(data.reports.length > 0 || data.photos.length > 0) && (
               <div className="p-card p-card-pad">
-                <h3 style={{ marginBottom: '0.8rem' }}>Photos &amp; rapport</h3>
+                <div className="p-media-head">
+                  <h3>Photos &amp; rapport</h3>
+                  {allMediaIds.length > 0 && (
+                    <div className="p-media-actions">
+                      {selecting ? (
+                        <>
+                          <button type="button" className="p-btn-line p-btn-sm" onClick={() => setSel(new Set(allMediaIds))}>Tout sélectionner</button>
+                          <button type="button" className="p-btn-line p-btn-sm" onClick={() => { setSelecting(false); setSel(new Set()); }}>Annuler</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="p-btn-line p-btn-sm" onClick={() => setSelecting(true)}>Sélectionner</button>
+                          <button type="button" className="p-btn-primary p-btn-sm" disabled={dl.busy} onClick={() => download()}><Download size={15} /> Tout télécharger ({allMediaIds.length})</button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {selecting && (
+                  <div className="p-media-bar">
+                    <span><b>{sel.size}</b> sélectionnée{sel.size > 1 ? 's' : ''}</span>
+                    <button type="button" className="p-btn-primary p-btn-sm" disabled={!sel.size || dl.busy} onClick={() => download([...sel])}><Download size={15} /> Télécharger</button>
+                  </div>
+                )}
+                {dl.msg && <p className="p-note" role="status" style={{ marginBottom: '0.6rem' }}>{dl.msg}</p>}
                 {data.reports.map((r) => (
                   <div key={r.id} style={{ marginBottom: '1.1rem' }}>
                     <p className="p-note" style={{ marginBottom: '0.3rem' }}>
@@ -148,9 +193,10 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     {r.photos.length > 0 && (
                       <div className="p-photos" style={{ marginTop: '0.6rem' }}>
                         {r.photos.map((p) => (
-                          <button type="button" className="p-ph" key={p.id} onClick={() => openGallery(p.id)} aria-label="Agrandir la photo">
+                          <button type="button" className={`p-ph${selecting && sel.has(p.id) ? ' on' : ''}`} key={p.id} onClick={() => (selecting ? toggleSel(p.id) : openGallery(p.id))} aria-label={selecting ? 'Sélectionner la photo' : 'Agrandir la photo'}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} />
+                            {selecting && <span className="p-ph-check">{sel.has(p.id) ? <CheckCircle2 size={22} /> : <Circle size={22} />}</span>}
                           </button>
                         ))}
                       </div>
@@ -159,19 +205,32 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                 ))}
                 {data.photos.length > 0 && (
                   <div className="p-photos">
-                    {data.photos.map((p) => (
+                    {data.photos.slice(0, limit).map((p) => (
                       p.video ? (
-                        <video key={p.id} src={p.url} controls preload="metadata" style={{ width: '100%', borderRadius: 8 }} />
+                        selecting ? (
+                          <button type="button" key={p.id} className={`p-ph p-ph-video${sel.has(p.id) ? ' on' : ''}`} onClick={() => toggleSel(p.id)} aria-label="Sélectionner la vidéo">
+                            <span>▶ Vidéo · {d(p.createdAt)}</span>
+                            <span className="p-ph-check">{sel.has(p.id) ? <CheckCircle2 size={22} /> : <Circle size={22} />}</span>
+                          </button>
+                        ) : (
+                          <video key={p.id} src={p.url} controls preload="none" style={{ width: '100%', borderRadius: 8, background: '#1d2b26' }} />
+                        )
                       ) : (
                         <figure key={p.id}>
-                          <button type="button" className="p-ph" onClick={() => openGallery(p.id)} aria-label="Agrandir la photo">
+                          <button type="button" className={`p-ph${selecting && sel.has(p.id) ? ' on' : ''}`} onClick={() => (selecting ? toggleSel(p.id) : openGallery(p.id))} aria-label={selecting ? 'Sélectionner la photo' : 'Agrandir la photo'}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={p.thumbUrl ?? p.url} alt={p.caption ?? ''} loading="lazy" />
+                            {selecting && <span className="p-ph-check">{sel.has(p.id) ? <CheckCircle2 size={22} /> : <Circle size={22} />}</span>}
                           </button>
                           <figcaption>{p.caption ? <strong>{p.caption}</strong> : null}<span>{d(p.createdAt)}</span></figcaption>
                         </figure>
                       )
                     ))}
+                  </div>
+                )}
+                {data.photos.length > limit && (
+                  <div style={{ textAlign: 'center', marginTop: '0.9rem' }}>
+                    <button type="button" className="p-btn-line p-btn-sm" onClick={() => setLimit((l) => l + 60)}>Voir plus de photos ({data.photos.length - limit})</button>
                   </div>
                 )}
               </div>
@@ -228,7 +287,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </div>
       {pay && <PayModal id={pay} onClose={() => { setPay(null); load(); }} />}
-      {gal && <Gallery items={gal.items} index={gal.index} onClose={() => setGal(null)} />}
+      {gal && <Gallery items={gal.items} index={gal.index} onClose={() => setGal(null)} onDownload={(mid) => download([mid])} />}
     </PortalShell>
   );
 }

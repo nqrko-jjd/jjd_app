@@ -206,7 +206,7 @@ export function BuildingArt({ seed }: { seed: string }) {
 export interface GalleryItem { id: string; url: string; thumbUrl?: string | null; caption?: string | null; date?: string | null }
 
 /** Galerie plein écran : flèches, clavier (← → Échap) et glisser du doigt sur mobile. */
-export function Gallery({ items, index, onClose }: { items: GalleryItem[]; index: number; onClose: () => void }) {
+export function Gallery({ items, index, onClose, onDownload }: { items: GalleryItem[]; index: number; onClose: () => void; onDownload?: (id: string) => void }) {
   const [i, setI] = useState(index);
   const x0 = useRef<number | null>(null);
   const n = items.length;
@@ -229,7 +229,9 @@ export function Gallery({ items, index, onClose }: { items: GalleryItem[]; index
       <div className="p-gal-top" onClick={(e) => e.stopPropagation()}>
         <span>{i + 1} / {n}</span>
         <span style={{ display: 'flex', gap: '0.4rem' }}>
-          <a className="p-gal-btn" href={it.url} download target="_blank" rel="noreferrer" aria-label="Télécharger"><Download size={20} /></a>
+          {onDownload
+            ? <button type="button" className="p-gal-btn" onClick={() => onDownload(it.id)} aria-label="Télécharger"><Download size={20} /></button>
+            : <a className="p-gal-btn" href={it.url} download target="_blank" rel="noreferrer" aria-label="Télécharger"><Download size={20} /></a>}
           <button type="button" className="p-gal-btn" onClick={onClose} aria-label="Fermer"><X size={22} /></button>
         </span>
       </div>

@@ -249,3 +249,14 @@ export function Gallery({ items, index, onClose, onDownload }: { items: GalleryI
     </div>
   );
 }
+
+/** Facture encore à régler par le client (une facture annulée par note de crédit ne l'est plus). */
+export const invoicePayable = (status: string | null | undefined) => status === 'sent' || status === 'overdue' || status === 'partial';
+/** Étiquette du statut d'une facture, identique partout dans le portail. */
+export function invoiceStatus(status: string | null | undefined): { cls: string; label: string } {
+  if (status === 'paid') return { cls: 'ok', label: 'Payée' };
+  if (status === 'credited') return { cls: 'grey', label: 'Annulée (note de crédit)' };
+  if (status === 'overdue') return { cls: 'crit', label: 'En retard' };
+  if (status === 'partial') return { cls: 'gold', label: 'Partiellement payée' };
+  return { cls: 'gold', label: 'À payer' };
+}

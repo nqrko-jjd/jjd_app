@@ -2,7 +2,7 @@
 import { dateLocale } from '@/lib/ui-language';
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { PayModal } from '../parts';
+import { invoicePayable, invoiceStatus, PayModal } from '../parts';
 import Link from 'next/link';
 import { FileText } from 'lucide-react';
 import { portalDownload, usePortalApi, usePortalGuard } from '@/lib/portal';
@@ -34,9 +34,7 @@ function statusTag(doc: Doc) {
   }
   if (doc.kind === 'invoice' || doc.kind === 'deposit_invoice') {
     return (
-      <span className={`p-tag ${doc.status === 'paid' ? 'ok' : doc.status === 'overdue' ? 'crit' : 'gold'}`}>
-        {doc.status === 'paid' ? 'Payée' : doc.status === 'overdue' ? 'En retard' : 'À payer'}
-      </span>
+      <span className={`p-tag ${invoiceStatus(doc.status).cls}`}>{invoiceStatus(doc.status).label}</span>
     );
   }
   return null;
@@ -58,7 +56,7 @@ function PortalDocumentsInner() {
   const visible = (items ?? []).filter((doc) => {
     if (!paidFilter) return true;
     if (doc.kind !== 'invoice' && doc.kind !== 'deposit_invoice') return false;
-    return paidFilter === 'paid' ? doc.status === 'paid' : doc.status !== 'paid';
+    return paidFilter === 'paid' ? doc.status === 'paid' : invoicePayable(doc.status);
   });
 
   if (loading || !me) return null;
@@ -104,7 +102,7 @@ function PortalDocumentsInner() {
                   <span className="p-note">{fdate(doc.issuedOn)}</span>
                   <span className="amt">{eur(doc.totalTtc)}</span>
                   {statusTag(doc)}
-                  {(doc.kind === 'invoice' || doc.kind === 'deposit_invoice') && doc.status !== 'paid' && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>}
+                  {(doc.kind === 'invoice' || doc.kind === 'deposit_invoice') && invoicePayable(doc.status) && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>}
                   {doc.kind === 'quote' ? <Link href={`/portail/devis/${doc.id}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Lire</Link>
                     : doc.worksiteId && <Link href={`/portail/chantier/${doc.worksiteId}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Voir</Link>}
                   {doc.hasPdf && <button className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={() => openPdf(doc.id)}>PDF</button>}

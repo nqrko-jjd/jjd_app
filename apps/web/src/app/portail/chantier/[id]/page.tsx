@@ -8,7 +8,7 @@ import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
 import { CheckCircle2, Circle, Download, MessageSquare } from 'lucide-react';
 import { SavCard } from '../../sav-parts';
-import { Gallery, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
+import { Gallery, invoicePayable, invoiceStatus, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
 interface Data {
   worksite: {
@@ -274,10 +274,8 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                       <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Facture {f.number}</div>
                       <div className="p-note">{eur(f.totalTtc)} · {d(f.issuedOn)}</div>
                     </div>
-                    <span className={`p-tag ${f.status === 'paid' ? 'ok' : f.status === 'overdue' ? 'crit' : 'gold'}`}>
-                      {f.status === 'paid' ? 'Payée' : f.status === 'overdue' ? 'En retard' : 'À payer'}
-                    </span>
-                    {f.status !== 'paid' && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={(e) => { e.stopPropagation(); setPay(f.id); }}>Payer</button>}
+                    <span className={`p-tag ${invoiceStatus(f.status).cls}`}>{invoiceStatus(f.status).label}</span>
+                    {invoicePayable(f.status) && <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={(e) => { e.stopPropagation(); setPay(f.id); }}>Payer</button>}
                   </div>
                 ))}
               </div>

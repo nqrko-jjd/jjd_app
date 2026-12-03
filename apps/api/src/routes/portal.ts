@@ -1402,7 +1402,8 @@ portalRouter.get(
     });
     if (!d || !isInvoice(d.kind)) throw new HttpError(404, 'Facture introuvable');
     const company = await getCompany();
-    const amount = Math.round(Math.max(0, d.totalTtc - (d.paidAmount ?? 0)) * 100) / 100;
+    // facture annulée par une note de crédit : plus rien à payer
+    const amount = d.status === 'credited' ? 0 : Math.round(Math.max(0, d.totalTtc - (d.paidAmount ?? 0)) * 100) / 100;
     const iban = company.iban;
     const communication = d.structuredComm || d.number;
     const qr = amount > 0 && isValidBelgianIban(iban)

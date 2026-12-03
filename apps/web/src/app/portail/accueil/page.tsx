@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { CalendarClock, ClipboardList, MessageCircle, Plus } from 'lucide-react';
 import { portalDownload, usePortalApi, usePortalGuard } from '@/lib/portal';
-import { BuildingArt, PayModal, Phases, Ring, STAGES, TodoList, Tracker, visitLabel, type Phase, type Todo } from '../parts';
+import { BuildingArt, invoicePayable, invoiceStatus, PayModal, Phases, Ring, STAGES, TodoList, Tracker, visitLabel, type Phase, type Todo } from '../parts';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/States';
 import { PortalShell } from '../PortalShell';
 import { SavBanner } from '../sav-parts';
@@ -36,9 +36,7 @@ interface Dash {
 function invoiceTag(status: string | null) {
   if (!status) return null;
   return (
-    <span className={`p-tag ${status === 'paid' ? 'ok' : status === 'overdue' ? 'crit' : 'gold'}`}>
-      {status === 'paid' ? 'Payée' : status === 'overdue' ? 'En retard' : 'À payer'}
-    </span>
+    <span className={`p-tag ${invoiceStatus(status).cls}`}>{invoiceStatus(status).label}</span>
   );
 }
 
@@ -152,7 +150,7 @@ export default function PortalDashboard() {
                     <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', alignItems: 'center' }}>
                       {doc.kind === 'quote' ? <span className={`p-tag ${doc.status === 'accepted' ? 'ok' : doc.status === 'sent' ? 'gold' : 'grey'}`}>{doc.status === 'accepted' ? 'Accepté' : doc.status === 'sent' ? 'À valider' : 'Clôturé'}</span> : invoiceTag(doc.status)}
                       {doc.kind === 'quote' ? <Link href={`/portail/devis/${doc.id}`} className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}>Lire</Link>
-                        : doc.status !== 'paid' && (doc.kind === 'invoice' || doc.kind === 'deposit_invoice') ? <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>
+                        : invoicePayable(doc.status) && (doc.kind === 'invoice' || doc.kind === 'deposit_invoice') ? <button type="button" className="p-btn-primary" style={{ padding: '0.3rem 0.7rem', fontSize: '0.78rem' }} onClick={() => setPay(doc.id)}>Payer</button>
                         : <button type="button" className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} onClick={() => openPdf(doc.id)}>PDF</button>}
                     </span>
                   </div>

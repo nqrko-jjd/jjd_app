@@ -508,6 +508,9 @@ export type TaskPhaseInput = z.infer<typeof taskPhaseInput>;
 export const reportSignInput = z.object({
   clientName: z.string().trim().min(2),
   signature: z.string().min(20), // data URL PNG
+  // coordonnées de l'occupant relevées sur place quand le lot n'en a pas encore (enregistrées sur la fiche du lot)
+  occupantPhone: z.string().trim().max(40).nullish(),
+  occupantEmail: z.string().trim().email().max(160).nullish().or(z.literal('')),
 });
 
 /** Relecture interne d'un rapport déjà signé (bureau/chef de chantier) — ne rouvre jamais le rapport au client. */

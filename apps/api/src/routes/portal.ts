@@ -23,6 +23,7 @@ import { env } from '../env.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
 import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, demoShortcutAllowed, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
+import { unitDisplay } from '../lib/units.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
 import { getCompany } from '../lib/documents.js';
@@ -664,7 +665,7 @@ async function loadWorksite(u: PortalUser, id: string) {
         include: {
           // seuls les messages destinés au client, + les photos/vidéos internes
           // explicitement partagées (jamais le fil interne de l'équipe)
-          messages: { where: { OR: [{ audience: 'client' }, { sharedWithClient: true }] }, orderBy: { createdAt: 'asc' } },
+          messages: { where: { OR: [{ audience: 'client' }, { sharedWithClient: true }] }, orderBy: { createdAt: 'asc' }, include: { unit: { select: { contactId: true, label: true, floor: true, door: true, occupantName: true, contact: { select: { name: true } } } } } },
         },
       },
     },
@@ -673,7 +674,11 @@ async function loadWorksite(u: PortalUser, id: string) {
   // Chantier à plusieurs lots (un rapport signé par étage) : l'occupant d'un lot ne voit que les rapports de SON lot
   // (+ ceux du chantier entier). Le client qui paie, l'ACP, le syndic et le promoteur voient tout.
   const seesAll = !!(u.syndicId || u.promoterId) || (!!u.contactId && (w.clientId === u.contactId || w.acpId === u.contactId));
-  if (!seesAll) w.reports = w.reports.filter((r) => !r.unitId || (!!u.contactId && r.unit?.contactId === u.contactId));
+  if (!seesAll) {
+    w.reports = w.reports.filter((r) => !r.unitId || (!!u.contactId && r.unit?.contactId === u.contactId));
+    // même règle pour les photos classées dans le dossier d'un étage
+    if (w.thread) w.thread.messages = w.thread.messages.filter((m) => !m.unitId || (!!u.contactId && m.unit?.contactId === u.contactId));
+  }
   return w;
 }
 
@@ -736,6 +741,7 @@ portalRouter.get(
       })),
       photos: messages.filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl).map((m) => ({
         id: m.id, url: m.fileUrl, thumbUrl: m.thumbUrl, caption: m.body, createdAt: m.createdAt, video: m.kind === 'video',
+        unitLabel: m.unit ? unitDisplay(m.unit) : null,
       })),
       reports: w.reports.map((r) => ({
         id: r.id, date: r.date, authorName: r.authorName, workDone: r.workDone, notes: r.notes,

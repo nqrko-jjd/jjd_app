@@ -756,3 +756,9 @@
 .p-btn-sm { padding: 0.45rem 0.8rem; font-size: 0.82rem; }
 .p-btn-primary:disabled, .p-btn-line:disabled { opacity: .5; cursor: default; }
 .p-media-bar .p-btn-primary { background: #fff; color: var(--p-green-900); }
+
+/* dossiers par étage (chantier à plusieurs logements) */
+.p-folders { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.9rem; }
+.p-folders button { border: 1px solid var(--p-line, #e2e6df); background: #fff; border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; color: inherit; }
+.p-folders button span { opacity: .6; margin-left: 0.2rem; }
+.p-folders button.on { background: var(--p-green-900); color: #fff; border-color: var(--p-green-900); }

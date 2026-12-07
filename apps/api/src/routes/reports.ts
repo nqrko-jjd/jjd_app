@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { worksiteReportInput, reportSignInput, reportReviewInput } from '@jjd/shared';
+import { worksiteReportInput, reportSignInput, reportReviewInput, normalizeName } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, FIELD_OFFICE } from '../lib/auth.js';
 import { storeImage } from '../lib/media.js';
+import { unitDisplay } from '../lib/units.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -14,14 +15,6 @@ const reportInclude = {
   author: { select: { email: true } },
   unit: { select: { id: true, label: true, floor: true, door: true, occupantName: true, contact: { select: { name: true } } } },
 } as const;
-
-type UnitLite = { label: string; floor: string | null; door: string | null; occupantName: string | null; contact: { name: string } | null };
-/** « 2e étage · App 2A – Mme Martin » : ce qu'on lit sur le rapport, le PDF et le portail. */
-export function unitDisplay(u: UnitLite): string {
-  const where = [u.floor, u.label, u.door].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ');
-  const who = u.contact?.name ?? u.occupantName;
-  return who ? `${where} – ${who}` : where;
-}
 
 /** Lot choisi pour un rapport : doit appartenir à l'immeuble du chantier ; sinon un libellé libre (« 3e étage »). */
 async function resolveUnit(worksiteId: string, unitId: string | null | undefined, unitLabel: string | null | undefined) {
@@ -204,15 +197,34 @@ reportsRouter.post(
     const report = await prisma.worksiteReport.findUnique({ where: { id: req.params.id } });
     if (!report) throw new HttpError(404, 'Rapport introuvable');
     if (report.status === 'signed') throw new HttpError(409, 'Déjà signé');
-    const { clientName, signature } = reportSignInput.parse(req.body);
+    const { clientName, signature, occupantPhone, occupantEmail } = reportSignInput.parse(req.body);
 
     const m = /^data:image\/\w+;base64,(.+)$/.exec(signature.trim());
     if (!m) throw new HttpError(422, 'Signature illisible');
     const img = await storeImage(Buffer.from(m[1]!, 'base64'));
 
+    // Lot sans occupant connu : la personne qui signe sur place devient l'occupant de la fiche du lot
+    // (fiche contact créée avec le téléphone / l'e-mail relevés) — la prochaine fois, son nom est proposé d'office.
+    let unitLabel: string | undefined;
+    if (report.unitId) {
+      const unit = await prisma.buildingUnit.findUnique({ where: { id: report.unitId }, include: { contact: true } });
+      if (unit && !unit.contactId) {
+        const contact = await prisma.contact.create({
+          data: {
+            name: clientName, normalizedName: normalizeName(clientName), kind: 'individual',
+            phone: occupantPhone || null, email: occupantEmail || null, linkedAcpId: unit.acpId, source: 'manual',
+          },
+        });
+        const linked = await prisma.buildingUnit.update({ where: { id: unit.id }, data: { contactId: contact.id }, include: { contact: { select: { name: true } } } });
+        unitLabel = unitDisplay(linked);
+      } else if (unit?.contact && ((occupantPhone && !unit.contact.phone) || (occupantEmail && !unit.contact.email))) {
+        await prisma.contact.update({ where: { id: unit.contact.id }, data: { phone: unit.contact.phone || occupantPhone || null, email: unit.contact.email || occupantEmail || null } });
+      }
+    }
+
     const updated = await prisma.worksiteReport.update({
       where: { id: report.id },
-      data: { clientName, signatureUrl: img.url, signedAt: new Date(), status: 'signed' },
+      data: { clientName, signatureUrl: img.url, signedAt: new Date(), status: 'signed', ...(unitLabel ? { unitLabel } : {}) },
       include: reportInclude,
     });
     await prisma.auditLog.create({

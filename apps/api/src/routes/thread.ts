@@ -461,6 +461,25 @@ threadRouter.post(
   }),
 );
 
+/** Classe d'un coup plusieurs photos/vidéos dans le dossier d'un étage / lot (ou les retire de tout dossier : unitId null). */
+threadRouter.patch(
+  '/messages/unit-bulk',
+  requireAuth(...OFFICE),
+  asyncHandler(async (req, res) => {
+    const thread = await ensureThread(req.params.worksiteId!);
+    const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String).slice(0, 5000) : [];
+    if (!ids.length) throw new HttpError(422, 'Aucune photo sélectionnée');
+    const unitId = req.body?.unitId ? String(req.body.unitId) : null;
+    if (unitId) {
+      const ws = await prisma.worksite.findUnique({ where: { id: req.params.worksiteId }, select: { acpId: true } });
+      const unit = await prisma.buildingUnit.findUnique({ where: { id: unitId }, select: { acpId: true } });
+      if (!unit || !ws?.acpId || unit.acpId !== ws.acpId) throw new HttpError(422, 'Ce lot n’appartient pas à l’immeuble du chantier');
+    }
+    const r = await prisma.message.updateMany({ where: { id: { in: ids }, threadId: thread.id, kind: { in: ['photo', 'video'] } }, data: { unitId } });
+    res.json({ updated: r.count, unitId });
+  }),
+);
+
 /** Partage (ou retire) d'un coup plusieurs photos/vidéos dans la galerie du client (sélection multiple côté bureau). */
 threadRouter.patch(
   '/messages/share-bulk',

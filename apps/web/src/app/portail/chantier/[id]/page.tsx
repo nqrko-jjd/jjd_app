@@ -22,7 +22,7 @@ interface Data {
   manager: { name: string | null; phone: string | null } | null;
   quotes: { id: string; number: string; title: string | null; status: string; hasPdf: boolean; totalHt: number; totalTtc: number; issuedOn: string | null }[];
   invoices: { id: string; number: string; status: string; hasPdf: boolean; totalTtc: number; paidAmount: number; issuedOn: string | null; dueOn: string | null }[];
-  photos: { id: string; url: string; thumbUrl: string | null; caption: string | null; createdAt: string; video?: boolean }[];
+  photos: { id: string; url: string; thumbUrl: string | null; caption: string | null; createdAt: string; video?: boolean; unitLabel?: string | null }[];
   messages: { id: string; body: string | null; kind: string; fileUrl?: string | null; thumbUrl?: string | null; authorName: string | null; createdAt: string; fromClient: boolean }[];
   reports: {
     id: string; date: string; authorName: string; workDone: string | null; notes: string | null;
@@ -60,6 +60,8 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [dl, setDl] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' });
   const [limit, setLimit] = useState(60);
+  // chantier à plusieurs logements : photos et rapports rangés par « dossier » d'étage
+  const [folder, setFolder] = useState<string>('all');
   async function download(ids?: string[]) {
     setDl({ busy: true, msg: '' });
     try {
@@ -92,13 +94,18 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
     );
   }
   const w = data.worksite;
-  // toutes les photos du chantier (rapports puis galerie), dans l'ordre de la page — sans les vidéos
+  const NONE = '__general';
+  const folders = [...new Set([...data.reports.map((r) => r.unitLabel), ...data.photos.map((p) => p.unitLabel)].filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  const inFolder = (label: string | null | undefined) => folder === 'all' || (folder === NONE ? !label : label === folder);
+  const reports = data.reports.filter((r) => inFolder(r.unitLabel));
+  const photos = data.photos.filter((p) => inFolder(p.unitLabel));
+  // toutes les photos du dossier affiché (rapports puis galerie), dans l'ordre de la page — sans les vidéos
   const galleryItems: GalleryItem[] = [
-    ...data.reports.flatMap((r) => r.photos.map((p) => ({ ...p, date: r.date }))),
-    ...data.photos.filter((p) => !p.video).map((p) => ({ ...p, date: p.createdAt })),
+    ...reports.flatMap((r) => r.photos.map((p) => ({ ...p, date: r.date }))),
+    ...photos.filter((p) => !p.video).map((p) => ({ ...p, date: p.createdAt })),
   ];
   const openGallery = (id: string) => setGal({ items: galleryItems, index: Math.max(0, galleryItems.findIndex((p) => p.id === id)) });
-  const allMediaIds = [...data.reports.flatMap((r) => r.photos.map((p) => p.id)), ...data.photos.map((p) => p.id)];
+  const allMediaIds = [...reports.flatMap((r) => r.photos.map((p) => p.id)), ...photos.map((p) => p.id)];
 
   const lastMessage = [...data.messages].reverse().find((m) => m.kind !== 'status');
   async function openPdf(docId: string) {
@@ -183,7 +190,15 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                   </div>
                 )}
                 {dl.msg && <p className="p-note" role="status" style={{ marginBottom: '0.6rem' }}>{dl.msg}</p>}
-                {data.reports.map((r) => (
+                {folders.length > 0 && (
+                  <div className="p-folders" role="tablist" aria-label="Dossiers par étage">
+                    {[['all', 'Tout le chantier'], ...folders.map((f) => [f, f.split(' – ')[0]!]), ...(data.photos.some((p) => !p.unitLabel) || data.reports.some((r) => !r.unitLabel) ? [[NONE, 'Général']] : [])].map(([key, label]) => {
+                      const n = key === 'all' ? data.photos.length + data.reports.length : [...data.photos, ...data.reports].filter((x) => (key === NONE ? !x.unitLabel : x.unitLabel === key)).length;
+                      return <button key={key} type="button" role="tab" aria-selected={folder === key} className={folder === key ? 'on' : ''} onClick={() => { setFolder(key!); setLimit(60); setSel(new Set()); }}>📁 {label} <span>{n}</span></button>;
+                    })}
+                  </div>
+                )}
+                {reports.map((r) => (
                   <div key={r.id} style={{ marginBottom: '1.1rem' }}>
                     <p className="p-note" style={{ marginBottom: '0.3rem' }}>
                       {r.unitLabel && <strong style={{ color: 'var(--p-green-900)' }}>{r.unitLabel} · </strong>}{d(r.date)} — {r.authorName}{r.clientName ? ` · signé par ${r.clientName}` : ''}
@@ -203,9 +218,9 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     )}
                   </div>
                 ))}
-                {data.photos.length > 0 && (
+                {photos.length > 0 && (
                   <div className="p-photos">
-                    {data.photos.slice(0, limit).map((p) => (
+                    {photos.slice(0, limit).map((p) => (
                       p.video ? (
                         selecting ? (
                           <button type="button" key={p.id} className={`p-ph p-ph-video${sel.has(p.id) ? ' on' : ''}`} onClick={() => toggleSel(p.id)} aria-label="Sélectionner la vidéo">
@@ -228,9 +243,9 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                     ))}
                   </div>
                 )}
-                {data.photos.length > limit && (
+                {photos.length > limit && (
                   <div style={{ textAlign: 'center', marginTop: '0.9rem' }}>
-                    <button type="button" className="p-btn-line p-btn-sm" onClick={() => setLimit((l) => l + 60)}>Voir plus de photos ({data.photos.length - limit})</button>
+                    <button type="button" className="p-btn-line p-btn-sm" onClick={() => setLimit((l) => l + 60)}>Voir plus de photos ({photos.length - limit})</button>
                   </div>
                 )}
               </div>

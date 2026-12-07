@@ -438,7 +438,8 @@ model BuildingUnit {
   acpId String
   acp   Contact @relation("AcpUnit", fields: [acpId], references: [id], onDelete: Cascade)
 
-  reports WorksiteReport[]
+  reports  WorksiteReport[]
+  messages Message[]
 
   @@index([acpId])
 }
@@ -1292,12 +1293,16 @@ model Message {
   source           String? // "whatsapp" | null (créé dans l'app)
   audience         String   @default("internal") // "internal" (équipe) | "client"
   sharedWithClient Boolean  @default(false) // photo/vidéo interne explicitement partagée avec le client
+  // dossier « étage / lot » de la photo partagée (chantier à plusieurs logements) : chaque occupant ne voit que le sien
+  unitId           String?
+  unit             BuildingUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
   createdAt        DateTime @default(now())
 
   mentions  MessageMention[]
   reactions MessageReaction[]
 
   @@index([threadId, createdAt])
+  @@index([unitId])
 }
 
 /// Réaction (émoji) d'un utilisateur à un message. Une seule par (message, utilisateur, émoji),

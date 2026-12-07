@@ -30,6 +30,8 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<'pick' | 'edit' | 'sign' | 'done'>('pick');
   const [other, setOther] = useState('');
+  const [occPhone, setOccPhone] = useState('');
+  const [occEmail, setOccEmail] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadUnits = useCallback(async () => {
@@ -46,7 +48,7 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
         : (await api<{ report: Report }>(`/api/worksites/${worksiteId}/reports`, { method: 'POST', body: { unitId: t.unitId, unitLabel: t.unitId ? undefined : t.unitLabel } })).report;
       setTarget(t); setReport(r);
       setWorkDone(r.workDone ?? ''); setNotes(r.notes ?? '');
-      setClientName(t.occupant ?? '');
+      setClientName(t.occupant ?? ''); setOccPhone(''); setOccEmail('');
       setMode('edit');
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }, [worksiteId]);
@@ -91,7 +93,7 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
     setErr(null);
     try {
       await save({ workDone, notes });
-      await api(`/api/reports/${report.id}/sign`, { method: 'POST', body: { clientName: clientName.trim(), signature: dataUrl } });
+      await api(`/api/reports/${report.id}/sign`, { method: 'POST', body: { clientName: clientName.trim(), signature: dataUrl, ...(askOccupant ? { occupantPhone: occPhone.trim() || null, occupantEmail: occEmail.trim() || null } : {}) } });
       setMode('done');
     } catch (e) {
       setErr((e as Error).message);
@@ -126,7 +128,7 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
     return (
       <>
         <PageHead title={tr('Rapport de chantier')} sub={tr('Pour quel étage / logement ?')} />
-        {units.units.map((u) => row(u.id, u.display.split(' – ')[0]!, u.occupant, u, { unitId: u.id, unitLabel: u.display, occupant: u.occupant, draftId: u.draftId }))}
+        {units.units.map((u) => row(u.id, u.display.split(' – ')[0]!, u.occupant ?? tr('Occupant à relever sur place'), u, { unitId: u.id, unitLabel: u.display, occupant: u.occupant, draftId: u.draftId }))}
         {units.freeLabels.map((f) => row(`free-${f.label}`, f.label, null, f, { unitId: null, unitLabel: f.label, draftId: f.draftId }))}
         {row('whole', tr('Tout le chantier'), tr('Rapport général, sans étage précis'), units.whole, { unitId: null, unitLabel: null, draftId: units.whole.draftId })}
         <div className="card card-pad" style={{ marginTop: '0.8rem' }}>
@@ -144,6 +146,8 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
   if (!report) return <SkeletonRows />;
   const where = report.unitLabel ?? target?.unitLabel ?? null;
   const hasChoice = !!units && (units.units.length > 0 || units.freeLabels.length > 0);
+  // lot de l'immeuble sans occupant connu : on relève ses coordonnées à la signature (enregistrées sur la fiche du lot)
+  const askOccupant = !!target?.unitId && !target.occupant;
 
   if (mode === 'done') {
     return (
@@ -168,6 +172,20 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
           <label>{tr("Nom de la personne qui signe")}</label>
           <input className="input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder={tr("ex. M. Dupont")} />
         </div>
+        {askOccupant && (
+          <div className="card card-pad" style={{ marginBottom: '0.9rem', maxWidth: 420 }}>
+            <div style={{ fontWeight: 600, marginBottom: '0.2rem' }}>{tr('Occupant de ce logement')}</div>
+            <p className="muted" style={{ fontSize: '0.82rem', margin: '0 0 0.6rem' }}>{tr('Nous ne connaissons pas encore l’occupant : ses coordonnées seront enregistrées sur la fiche du lot (facultatif).')}</p>
+            <div className="field" style={{ marginBottom: '0.5rem' }}>
+              <label>{tr('Téléphone')}</label>
+              <input className="input" type="tel" inputMode="tel" value={occPhone} onChange={(e) => setOccPhone(e.target.value)} placeholder="+32 4…" />
+            </div>
+            <div className="field">
+              <label>{tr('E-mail (pour recevoir son rapport)')}</label>
+              <input className="input" type="email" inputMode="email" value={occEmail} onChange={(e) => setOccEmail(e.target.value)} placeholder="nom@exemple.be" />
+            </div>
+          </div>
+        )}
         <p className="muted" style={{ marginBottom: '0.6rem' }}>Fais signer le client au doigt (ou à la souris) dans le cadre ci-dessous.</p>
         <SignaturePad onDone={onSignature} onEmpty={() => setErr('La signature est vide.')} />
         {err && <p style={{ color: 'var(--crit)', marginTop: '0.6rem' }}>{err}</p>}

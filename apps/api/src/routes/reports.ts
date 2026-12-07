@@ -256,8 +256,12 @@ reportsRouter.delete(
   asyncHandler(async (req, res) => {
     const r = await prisma.worksiteReport.findUnique({ where: { id: req.params.id } });
     if (!r) throw new HttpError(404, 'Rapport introuvable');
-    if (r.status === 'signed') throw new HttpError(409, 'Un rapport signé ne peut pas être supprimé');
+    // signé : seul le bureau (admin / bureau) peut le retirer — rapport ou PV de test, signature par erreur… ; c'est tracé
+    if (r.status === 'signed' && !['admin', 'office'].includes(req.user!.role)) throw new HttpError(409, 'Un rapport signé ne peut être supprimé que par le bureau');
     await prisma.worksiteReport.delete({ where: { id: r.id } });
+    if (r.status === 'signed') {
+      await prisma.auditLog.create({ data: { actorId: req.user!.id, action: r.kind === 'reception' ? 'pv_deleted' : 'report_deleted', entity: 'worksite_report', entityId: r.id, meta: { worksiteId: r.worksiteId, clientName: r.clientName, unitLabel: r.unitLabel, signedAt: r.signedAt?.toISOString() ?? null } } });
+    }
     res.json({ ok: true });
   }),
 );

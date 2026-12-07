@@ -2,6 +2,7 @@
 import { tr } from '@/lib/ui-language';
 import { ContactsDialog } from '@/components/ContactRoleEditor';
 import { Lightbox, type LightboxItem } from '@/components/Lightbox';
+import { DocStatusBadge, docStatus } from '@/lib/doc-ui';
 import { HardHat } from 'lucide-react';
 import { SkeletonRows, EmptyState, ErrorState } from '@/components/States';
 import { use, useMemo, useState, useEffect } from 'react';
@@ -49,7 +50,7 @@ interface Detail {
     contacts: { unitLabel?: string | null; contactId?: string | null; id: string; role: string; name: string; phone: string | null; email: string | null; contactFor: string | null }[];
     building: { id: string; name: string; photoThumbUrl: string | null; syndic: { name: string } | null } | null;
     manager: { id: string; displayName: string | null; firstName: string } | null;
-    documents: { id: string; kind: string; number: string | null; draftRef: string | null; totalHt: number; status: string; issuedOn: string | null }[];
+    documents: { id: string; kind: string; number: string | null; draftRef: string | null; totalHt: number; status: string; issuedOn: string | null; parentId?: string | null }[];
     events: { id: string; startAt: string; endAt: string; note: string | null; vehicle: { plate: string | null } | null; assignments: { person: { displayName: string | null; firstName: string } }[] }[];
     reports: {
       id: string; date: string; authorName: string; workDone: string | null; status: string; kind?: string; receptionResult?: string | null;
@@ -394,8 +395,8 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
             const signed = (d: { kind: string; totalHt: number }) => (d.kind === 'credit_note' ? -Math.abs(d.totalHt) : d.totalHt);
             const byStatus = (list: typeof quotes) => {
               const m = new Map<string, { n: number; ht: number }>();
-              for (const d of list) { const v = m.get(d.status) ?? { n: 0, ht: 0 }; v.n++; v.ht += signed(d); m.set(d.status, v); }
-              return [...m.entries()].map(([st, v]) => `${v.n} ${(DOC_STATUS[st] ?? st).toLowerCase()}`).join(' · ');
+              for (const d of list) { const st = d.kind === 'credit_note' ? docStatus(d.status, d.kind, d.parentId).label : (DOC_STATUS[d.status] ?? d.status); const v = m.get(st) ?? { n: 0, ht: 0 }; v.n++; v.ht += signed(d); m.set(st, v); }
+              return [...m.entries()].map(([st, v]) => `${v.n} ${st.toLowerCase()}`).join(' · ');
             };
             const table = (list: typeof quotes) => (
               <div className="tbl-wrap" style={list.length > 10 ? { maxHeight: 380, overflowY: 'auto' } : undefined}>
@@ -408,7 +409,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
                         <td className="mono"><Link href={`/app/documents/${d.id}`}>{d.number ?? d.draftRef ?? '—'}</Link></td>
                         <td className="tnum">{formatDateBE(d.issuedOn)}</td>
                         <td style={{ textAlign: 'right' }}><Money value={signed(d)} /></td>
-                        <td><span className={`badge ${DOC_TONE[d.status] ?? ''}`}>{DOC_STATUS[d.status] ?? d.status}</span></td>
+                        <td>{d.kind === 'credit_note' ? <DocStatusBadge status={d.status} kind={d.kind} parentId={d.parentId} /> : <span className={`badge ${DOC_TONE[d.status] ?? ''}`}>{DOC_STATUS[d.status] ?? d.status}</span>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -511,14 +512,14 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
                   {r.kind === 'reception'
                     ? <Link className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} href={`/app/pv/${r.id}`}>Ouvrir le PV →</Link>
                     : <a className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} href={`/rapport/${r.id}`} target="_blank" rel="noreferrer">Voir / imprimer →</a>}
-                  {r.status !== 'signed' && (delAsk === r.id ? (
+                  {(r.status !== 'signed' || canSeeMails) && (delAsk === r.id ? (
                     <>
                       <button className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem', color: 'var(--crit)', borderColor: 'var(--crit)' }}
-                        onClick={async () => { setDelErr(null); try { await api(`/api/reports/${r.id}`, { method: 'DELETE' }); setDelAsk(null); reload(); } catch (e) { setDelErr((e as Error).message); } }}>Oui, supprimer</button>
+                        onClick={async () => { setDelErr(null); try { await api(`/api/reports/${r.id}`, { method: 'DELETE' }); setDelAsk(null); reload(); } catch (e) { setDelErr((e as Error).message); } }}>{r.status === 'signed' ? `Oui, supprimer ${r.kind === 'reception' ? 'ce PV signé' : 'ce rapport signé'}` : 'Oui, supprimer'}</button>
                       <button className="btn ghost" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} onClick={() => setDelAsk(null)}>Annuler</button>
                     </>
                   ) : (
-                    <button className="btn ghost" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} title="Supprimer ce brouillon (photos comprises)" onClick={() => { setDelAsk(r.id); setDelErr(null); }}>Supprimer</button>
+                    <button className="btn ghost" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} title={r.status === 'signed' ? 'Supprimer définitivement (rapport de test, signé par erreur…) — le client ne le verra plus' : 'Supprimer ce brouillon (photos comprises)'} onClick={() => { setDelAsk(r.id); setDelErr(null); }}>Supprimer</button>
                   ))}
                   {r.status === 'signed' && (
                     <button

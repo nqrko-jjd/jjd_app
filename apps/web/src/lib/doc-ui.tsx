@@ -14,8 +14,22 @@ const STATUS_TONE: Record<string, string> = {
   credited: 'warn',
 };
 
-export function DocStatusBadge({ status }: { status: string }) {
-  return <span className={`badge ${STATUS_TONE[status] ?? 'plain'}`}>{DOC_STATUS_LABEL[status] ?? status}</span>;
+/**
+ * Statut lisible d'une pièce. Une note de crédit ne se « paie » pas comme une facture : rattachée à une facture
+ * (parentId), elle est imputée dessus ; sinon émise, ou remboursée quand le remboursement est rapproché.
+ */
+export function docStatus(status: string, kind?: string | null, parentId?: string | null): { label: string; tone: string } {
+  if (kind === 'credit_note' && status !== 'draft') {
+    if (status === 'paid') return { label: 'Remboursée', tone: 'ok' };
+    return parentId ? { label: 'Imputée', tone: 'ok' } : { label: 'Émise', tone: 'primary' };
+  }
+  return { label: DOC_STATUS_LABEL[status] ?? status, tone: STATUS_TONE[status] ?? 'plain' };
+}
+
+export function DocStatusBadge({ status, kind, parentId }: { status: string; kind?: string | null; parentId?: string | null }) {
+  const s = docStatus(status, kind, parentId);
+  const title = kind === 'credit_note' && parentId && status !== 'draft' && status !== 'paid' ? 'Note de crédit déduite de la facture d’origine' : undefined;
+  return <span className={`badge ${s.tone}`} title={title}>{s.label}</span>;
 }
 
 export interface DocLine {

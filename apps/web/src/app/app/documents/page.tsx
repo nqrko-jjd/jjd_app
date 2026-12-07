@@ -392,7 +392,7 @@ function DocumentsInner() {
                   <PeppolStatus peppolId={d.peppolId} peppolStatus={d.peppolStatus} compact href={`/app/documents/${d.id}#document-delivery`} />
                   {d.kind === 'quote' && (d.billedPct ?? 0) > 0
                     ? <span className={`badge ${d.status === 'accepted' ? 'ok' : 'primary'}`} title={`${d.billedPct} % facturé (${formatEur(d.billedHt ?? 0)} HT)`} style={{ backgroundImage: `linear-gradient(90deg, ${d.status === 'accepted' ? 'rgba(47,143,91,0.55)' : 'rgba(61,127,196,0.5)'} ${d.billedPct}%, transparent ${d.billedPct}%)` }}>{DOC_STATUS_LABEL[d.status] ?? d.status}</span>
-                    : <DocStatusBadge status={d.status} />}
+                    : <DocStatusBadge status={d.status} kind={d.kind} parentId={d.parent?.id} />}
                   {(d.status === 'paid' || d.status === 'partial') && d.paidOn && (
                     <span className="muted" style={{ fontSize: '0.76rem' }}>le {formatDateBE(d.paidOn)}</span>
                   )}

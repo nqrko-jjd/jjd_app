@@ -323,7 +323,7 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
         <div className="eyebrow">{DOC_KIND_LABEL[doc.kind]}</div>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'nowrap', gap: '1rem' }}>
           <h1>{doc.number ?? doc.draftRef ?? `Nouveau·elle ${DOC_KIND_LABEL[doc.kind].toLowerCase()}`}</h1>
-          <DocStatusBadge status={doc.status} />
+          <DocStatusBadge status={doc.status} kind={doc.kind} parentId={doc.parent?.id} />
         </div>
         <div className="sub">{locked ? `Émis le ${doc.issuedOn?.slice(0, 10)}` : 'Brouillon modifiable — du travail réalisé à un document clair.'}</div>
       </div>
@@ -746,7 +746,7 @@ export default function DocumentEditor({ params }: { params: Promise<{ id: strin
           <div className="doc-card">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem' }}>
               <span className="eyebrow" style={{ margin: 0 }}>Récapitulatif</span>
-              <DocStatusBadge status={doc.status} />
+              <DocStatusBadge status={doc.status} kind={doc.kind} parentId={doc.parent?.id} />
             </div>
             <div className="kpi hero" style={{ marginBottom: '0.9rem' }}>
               <div className="kpi-head"><span className="label">Total TTC</span></div>

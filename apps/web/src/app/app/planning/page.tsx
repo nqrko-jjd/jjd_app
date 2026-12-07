@@ -7,6 +7,7 @@ import { vehicleLabel, vehicleName } from '@/lib/vehicle';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { PageHead, StatusBadge } from '@/lib/ui';
 import { PlanningAssignmentModal } from '@/components/PlanningAssignmentModal';
@@ -101,6 +102,7 @@ export default function PlanningPage() {
   const [detailEv, setDetailEv] = useState<PlanningEv | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverDay, setDragOverDay] = useState<string | null>(null);
+  const isSales = useAuth().user?.role === 'sales'; // commercial(e) : gère interventions et rendez-vous, pas les congés ni la synchro Google
   const [absenceModal, setAbsenceModal] = useState<{ existing?: PlanAbsence | null; prefill?: { personId?: string; date?: string } } | null>(null);
 
   // lien « Planifier » depuis la liste des chantiers : /app/planning?new=<id du chantier> ouvre le formulaire déjà rattaché à ce chantier
@@ -425,7 +427,7 @@ export default function PlanningPage() {
         sub="Des équipes composées pour chaque chantier, chaque jour."
         action={
           <div className="row">
-            <details className="plan-more-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.currentTarget.open = false; } }}>
+            {!isSales && <details className="plan-more-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.currentTarget.open = false; } }}>
               <summary className="btn">Plus <span aria-hidden="true">⌄</span></summary>
               <div className="plan-more-panel">
                 <button className="btn ghost" onClick={() => setAbsenceModal({})}>+ Congé / formation</button>
@@ -440,7 +442,7 @@ export default function PlanningPage() {
                   </>
                 )}
               </div>
-            </details>
+            </details>}
             <button className="btn primary" onClick={() => openNew({ date: trackedDay })}>+ Nouvelle affectation</button>
           </div>
         }
@@ -541,12 +543,12 @@ export default function PlanningPage() {
           absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k}
           busy={loading}
           onOpen={setDetailEv}
-          onOpenAbsence={(a) => setAbsenceModal({ existing: a })}
+          onOpenAbsence={(a) => { if (!isSales) setAbsenceModal({ existing: a }); }}
           onLoadMore={() => setListSpan((n) => n + 31)}
           onLoadPrev={() => { setListStart((d) => addDays(d, -14)); setListSpan((n) => n + 14); }}
         />
       ) : view === 'agenda' ? (
-        <PlanningAgenda days={weekDays} absences={absences} absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k} onOpenAbsence={(a) => setAbsenceModal({ existing: a })} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
+        <PlanningAgenda days={weekDays} absences={absences} absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k} onOpenAbsence={(a) => { if (!isSales) setAbsenceModal({ existing: a }); }} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
       ) : view === 'month' ? (
         <section className="plan-board plan-month-board">
           <div className="plan-month-weekdays">
@@ -591,7 +593,7 @@ export default function PlanningPage() {
                       if ('abs' in r) {
                         const a = r.abs;
                         return (
-                          <button key={`abs-${a.id}`} type="button" className="plan-month-chip absence" onClick={(ev) => { ev.stopPropagation(); setAbsenceModal({ existing: a }); }}>
+                          <button key={`abs-${a.id}`} type="button" className="plan-month-chip absence" onClick={(ev) => { ev.stopPropagation(); if (!isSales) setAbsenceModal({ existing: a }); }}>
                             {ABSENCE_KIND_LABEL[a.kind as keyof typeof ABSENCE_KIND_LABEL] ?? a.kind} {personLabel(a.person)}
                           </button>
                         );
@@ -681,7 +683,7 @@ export default function PlanningPage() {
                       return (
                         <td key={ds} className={sameDate(ds, trackedDay) ? 'selected-day' : ''}>
                           {absentKind ? (
-                            <span className="plan-absence" onClick={() => setAbsenceModal({ existing: absentKind })} style={{ cursor: 'pointer' }}>
+                            <span className="plan-absence" onClick={() => { if (!isSales) setAbsenceModal({ existing: absentKind }); }} style={{ cursor: 'pointer' }}>
                               {ABSENCE_KIND_LABEL[absentKind.kind as keyof typeof ABSENCE_KIND_LABEL] ?? absentKind.kind}
                             </span>
                           ) : dayEvents.length > 0 ? (

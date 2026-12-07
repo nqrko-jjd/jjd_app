@@ -51,6 +51,7 @@ const SALES_NAV: Group[] = [
     title: 'Chantiers & clients',
     items: [
       { href: '/app/chantiers', label: 'Chantiers', ic: Building2 },
+      { href: '/app/planning', label: 'Planning', ic: CalendarDays },
       { href: '/app/immeubles', label: 'Immeubles / Projets', ic: Warehouse },
       { href: '/app/contacts', label: 'Contacts', ic: Contact },
     ],

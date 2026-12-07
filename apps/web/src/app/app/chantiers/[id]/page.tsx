@@ -97,7 +97,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
   }, []);
   // nombre de documents (pastille de l'onglet « Documents »)
   const { user: me } = useAuth();
-  const isSales = me?.role === 'sales'; // commercial(e) : vue d'ensemble, devis et photos ; pas de planning, tâches, fichiers ni discussion
+  const isSales = me?.role === 'sales'; // commercial(e) : vue d'ensemble, planning, devis et photos ; pas de tâches, fichiers ni discussion
   const { data: filesInfo, reload: reloadFiles } = useApi<{ items: unknown[] }>(isSales ? null : `/api/worksites/${id}/files`);
   // suivi des mails : réservé au bureau (les chefs de chantier et ouvriers ne le voient pas)
   const { user } = useAuth();
@@ -239,7 +239,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
       {w.building?.photoThumbUrl && <details className="worksite-building-photo"><summary>Voir le bâtiment · {w.building.name}</summary><img src={w.building.photoThumbUrl} alt={w.building.name}/><Link href={`/app/immeubles/${w.building.id}`}>Ouvrir la fiche immeuble</Link></details>}
       <div className="page-tabs">
         <button className={`page-tab${tab === 'overview' ? ' active' : ''}`} onClick={() => setTab('overview')}>Vue d’ensemble</button>
-        {!isSales && <button className={`page-tab${tab === 'planning' ? ' active' : ''}`} onClick={() => setTab('planning')}>{tr("Planning")}</button>}
+        <button className={`page-tab${tab === 'planning' ? ' active' : ''}`} onClick={() => setTab('planning')}>{tr("Planning")}</button>
         {!isSales && <button className={`page-tab${tab === 'tasks' ? ' active' : ''}`} onClick={() => setTab('tasks')}>{tr("Tâches")}</button>}
         <button className={`page-tab${tab === 'finances' ? ' active' : ''}`} onClick={() => setTab('finances')}>{isSales ? 'Devis' : 'Finances & rentabilité'}</button>
         <button className={`page-tab${tab === 'photos' ? ' active' : ''}`} onClick={() => setTab('photos')}>Photos &amp; rapports <span className="n">{w.reports.length}</span></button>
@@ -344,7 +344,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
 
-      {tab === 'planning' && !isSales && <PlanningTab worksiteId={w.id} />}
+      {tab === 'planning' && <PlanningTab worksiteId={w.id} />}
 
       {tab === 'tasks' && !isSales && <WorksiteTasks worksiteId={w.id} />}
 

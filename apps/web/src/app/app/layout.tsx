@@ -9,7 +9,7 @@ import { AppLanguage } from '@/components/AppLanguage';
 /** Espaces accessibles au magasinier : tout le reste (chantiers, devis, finances…) lui est fermé côté API. */
 const STOREKEEPER_PREFIXES = ['/app/stock', '/app/materiel', '/app/profil'];
 /** Espaces de la commerciale : pipeline, devis, chantiers, clients, équipe (sans paie ni horaires) et ses heures — le reste est fermé côté API. */
-const SALES_PREFIXES = ['/app/crm', '/app/documents', '/app/chantiers', '/app/immeubles', '/app/contacts', '/app/equipe', '/app/mes-heures', '/app/profil'];
+const SALES_PREFIXES = ['/app/crm', '/app/documents', '/app/planning', '/app/chantiers', '/app/immeubles', '/app/contacts', '/app/equipe', '/app/mes-heures', '/app/profil'];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useRequireAuth();

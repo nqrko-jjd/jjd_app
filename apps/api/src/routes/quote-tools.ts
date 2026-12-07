@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, OFFICE } from '../lib/auth.js';
+import { requireAuth, OFFICE, SALES } from '../lib/auth.js'; // commercial(e) : planifie aussi depuis le devis
 import { estimateLots, scheduleLots, brusselsToDate, nextWorkingDay, isWorkingDay, DEFAULT_PLAN, type QuoteLine } from '../lib/quote-plan.js';
 
 /** Outils « depuis un devis » : planning prévisionnel selon le budget (la liste d'achats est dans purchase-lists.ts). */
@@ -40,7 +40,7 @@ function compute(lines: QuoteLine[], raw: unknown) {
 }
 
 /** Aperçu : durées par lot et créneaux proposés, sans rien créer. */
-quoteToolsRouter.post('/:quoteId/plan/preview', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.post('/:quoteId/plan/preview', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const { q, lines } = await loadQuote(req.params.quoteId!);
   const c = compute(lines, req.body);
   const [existing, confirmed] = await Promise.all([
@@ -54,7 +54,7 @@ quoteToolsRouter.post('/:quoteId/plan/preview', requireAuth(...OFFICE), asyncHan
  * Enregistre le programme proposé (un lot par poste, avec ses dates) pour l'afficher dans le Gantt du chantier.
  * N'ÉCRIT RIEN dans le planning des équipes ni dans Google Agenda : voir « program/to-planning » pour l'y créer, après validation.
  */
-quoteToolsRouter.post('/:quoteId/plan/create', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.post('/:quoteId/plan/create', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const { q, lines } = await loadQuote(req.params.quoteId!);
   const c = compute(lines, req.body);
   const existing = await prisma.programLot.count({ where: { quoteId: q.id } });
@@ -76,7 +76,7 @@ quoteToolsRouter.post('/:quoteId/plan/create', requireAuth(...OFFICE), asyncHand
 }));
 
 /** Supprime le programme proposé (et d'anciens créneaux « à confirmer » issus de la première version de cet outil). */
-quoteToolsRouter.delete('/:quoteId/plan', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.delete('/:quoteId/plan', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const [lots, events] = await Promise.all([
     prisma.programLot.deleteMany({ where: { quoteId: req.params.quoteId, plannedAt: null } }),
     prisma.planningEvent.deleteMany({ where: { fromQuoteId: req.params.quoteId, status: 'tentative' } }),
@@ -85,7 +85,7 @@ quoteToolsRouter.delete('/:quoteId/plan', requireAuth(...OFFICE), asyncHandler(a
 }));
 
 /** Programme d'un chantier (Gantt du chantier). */
-quoteToolsRouter.get('/worksite/:worksiteId/program', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.get('/worksite/:worksiteId/program', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const lots = await prisma.programLot.findMany({ where: { worksiteId: req.params.worksiteId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] });
   res.json({ lots });
 }));
@@ -93,7 +93,7 @@ quoteToolsRouter.get('/worksite/:worksiteId/program', requireAuth(...OFFICE), as
 const dayRe = /^\d{4}-\d{2}-\d{2}$/;
 const lotPatch = z.object({ startDay: z.string().regex(dayRe).optional(), startPart: z.union([z.literal(0), z.literal(0.5)]).optional(), endDay: z.string().regex(dayRe).optional(), endPart: z.union([z.literal(0.5), z.literal(1)]).optional() });
 /** Ajuste les dates d'un lot du programme (rien n'est écrit dans le planning). */
-quoteToolsRouter.patch('/program/:lotId', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.patch('/program/:lotId', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const d = lotPatch.parse(req.body);
   const cur = await prisma.programLot.findUnique({ where: { id: req.params.lotId } });
   if (!cur) throw new HttpError(404, 'Lot introuvable');
@@ -114,7 +114,7 @@ export function lotSlots(l: { startDay: string; startPart: number; endDay: strin
 }
 
 /** Crée dans le planning des équipes les lots du programme pas encore planifiés, en « à confirmer » (rien n'est envoyé à Google tant qu'on ne confirme pas). */
-quoteToolsRouter.post('/worksite/:worksiteId/program/to-planning', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+quoteToolsRouter.post('/worksite/:worksiteId/program/to-planning', requireAuth(...OFFICE, SALES), asyncHandler(async (req, res) => {
   const body = z.object({ lotIds: z.array(z.string()).optional(), personIds: z.array(z.string().max(60)).max(30).optional() }).parse(req.body ?? {});
   const lots = await prisma.programLot.findMany({ where: { worksiteId: req.params.worksiteId, plannedAt: null, ...(body.lotIds ? { id: { in: body.lotIds } } : {}) }, orderBy: { position: 'asc' } });
   if (!lots.length) throw new HttpError(409, 'Aucun lot à créer : le programme est déjà dans le planning, ou vide.');

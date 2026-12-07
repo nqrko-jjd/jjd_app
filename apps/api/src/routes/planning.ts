@@ -8,7 +8,10 @@ import { planningEventInput, teamInput, consumableInput, vehicleInput, vehicleDo
 import { prisma } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STAFF, OFFICE, FIELD_OFFICE } from '../lib/auth.js';
+import { requireAuth, STAFF, OFFICE, FIELD_OFFICE, SALES } from '../lib/auth.js';
+import { salesView } from '../lib/sales-view.js';
+// commercial(e) : gère le planning (voir, créer, déplacer, supprimer des interventions et rendez-vous) ;
+// véhicules, matériel et absences en lecture seule, sans coûts
 import { upsertEvent, deleteEvent, gcalEnabled } from '../lib/gcal.js';
 import { composeGcalEvent, composeGcalGroup, composeGcalAbsence } from '../lib/gcal-format.js';
 import { refreshWorksiteStatus } from '../lib/worksite-status.js';
@@ -97,7 +100,7 @@ async function syncGroup(worksiteId: string, day: string): Promise<string | null
 
 planningRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const { from, to, worksiteId, personId } = req.query as Record<string, string>;
     const where: Record<string, unknown> = {};
@@ -169,7 +172,7 @@ planningRouter.post(
 
 planningRouter.get(
   '/:id',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const ev = await withIncludes(req.params.id!);
     if (!ev) throw new HttpError(404, 'Affectation introuvable');
@@ -201,7 +204,7 @@ async function resolveEventWorksiteId(kind: string, worksiteId: string | null | 
 
 planningRouter.post(
   '/',
-  requireAuth(...FIELD_OFFICE),
+  requireAuth(...FIELD_OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const d = planningEventInput.parse(req.body);
     if (d.kind === 'meeting' && !d.worksiteId && !d.title?.trim()) throw new HttpError(422, 'Indiquez l’objet du rendez-vous.');
@@ -244,7 +247,7 @@ planningRouter.post(
 
 planningRouter.patch(
   '/:id',
-  requireAuth(...FIELD_OFFICE),
+  requireAuth(...FIELD_OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const d = planningEventInput.partial().parse(req.body);
     const before = await prisma.planningEvent.findUnique({ where: { id: req.params.id }, select: { worksiteId: true, startAt: true, kind: true, source: true } });
@@ -307,7 +310,7 @@ planningRouter.patch(
 
 planningRouter.delete(
   '/:id',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const ev = await prisma.planningEvent.findUnique({ where: { id: req.params.id } });
     if (!ev) throw new HttpError(404, 'Événement introuvable');
@@ -323,7 +326,7 @@ planningRouter.delete(
 /** Fiche de chantier imprimable : tout ce qu'il faut donner à l'équipe. */
 planningRouter.get(
   '/:id/fiche',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const ev = await prisma.planningEvent.findUnique({
       where: { id: req.params.id },
@@ -482,7 +485,7 @@ attachPhotoRoutes(vehiclesRouter, (id, data) => prisma.vehicle.update({ where: {
 
 vehiclesRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (_req, res) => {
     const rows = await prisma.vehicle.findMany({
       orderBy: [{ status: 'asc' }, { brand: 'asc' }],
@@ -864,7 +867,7 @@ export const equipmentRouter = Router();
 
 equipmentRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (_req, res) => {
     const items = await prisma.equipment.findMany({ orderBy: { name: 'asc' } });
     res.json({ items });
@@ -895,7 +898,7 @@ export const consumablesRouter = Router();
 
 consumablesRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (_req, res) => {
     const items = await prisma.consumable.findMany({ orderBy: { name: 'asc' } });
     res.json({ items });
@@ -958,7 +961,7 @@ async function releaseFromPlanning(personId: string, startsOn: Date, endsOn: Dat
 /** Aperçu avant d'enregistrer : où la personne est prévue pendant l'absence (et sera retirée). */
 absencesRouter.get(
   '/clashes',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (req, res) => {
     const q = z.object({ personId: z.string().min(1), startsOn: z.coerce.date(), endsOn: z.coerce.date() }).parse(req.query);
     res.json({ items: q.endsOn < q.startsOn ? [] : await planningClashes(q.personId, q.startsOn, q.endsOn) });
@@ -991,7 +994,7 @@ absencesRouter.post(
 
 absencesRouter.get(
   '/',
-  requireAuth(...STAFF),
+  requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (req, res) => {
     const { from, to } = req.query as Record<string, string>;
     const where: Record<string, unknown> = {};

@@ -26,7 +26,7 @@ interface Data {
   messages: { id: string; body: string | null; kind: string; fileUrl?: string | null; thumbUrl?: string | null; authorName: string | null; createdAt: string; fromClient: boolean }[];
   reports: {
     id: string; date: string; authorName: string; workDone: string | null; notes: string | null;
-    clientName: string | null; signedAt: string | null;
+    clientName: string | null; signedAt: string | null; unitLabel?: string | null;
     photos: { id: string; url: string; thumbUrl: string | null; caption: string | null }[];
   }[];
   threadClosed: boolean;
@@ -186,7 +186,7 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                 {data.reports.map((r) => (
                   <div key={r.id} style={{ marginBottom: '1.1rem' }}>
                     <p className="p-note" style={{ marginBottom: '0.3rem' }}>
-                      {d(r.date)} — {r.authorName}{r.clientName ? ` · signé par ${r.clientName}` : ''}
+                      {r.unitLabel && <strong style={{ color: 'var(--p-green-900)' }}>{r.unitLabel} · </strong>}{d(r.date)} — {r.authorName}{r.clientName ? ` · signé par ${r.clientName}` : ''}
                     </p>
                     {r.workDone && <p style={{ fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>{r.workDone}</p>}
                     {r.notes && <p className="p-note" style={{ marginTop: '0.3rem', whiteSpace: 'pre-wrap' }}>Remarques : {r.notes}</p>}

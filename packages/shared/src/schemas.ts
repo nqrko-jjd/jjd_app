@@ -475,6 +475,8 @@ export type StockMovementInput = z.infer<typeof stockMovementInput>;
 
 export const worksiteReportInput = z.object({
   eventId: z.string().nullish(),
+  unitId: z.string().nullish(), // lot de l'immeuble (étage / appartement) concerné
+  unitLabel: z.string().trim().max(120).nullish(), // ou libellé libre (« 3e étage ») sans fiche lot
   date: z.coerce.date().optional(),
   workDone: z.string().trim().nullish(),
   notes: z.string().trim().nullish(),

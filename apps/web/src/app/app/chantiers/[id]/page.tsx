@@ -52,7 +52,7 @@ interface Detail {
     events: { id: string; startAt: string; endAt: string; note: string | null; vehicle: { plate: string | null } | null; assignments: { person: { displayName: string | null; firstName: string } }[] }[];
     reports: {
       id: string; date: string; authorName: string; workDone: string | null; status: string; kind?: string; receptionResult?: string | null;
-      clientName: string | null; signedAt: string | null;
+      clientName: string | null; signedAt: string | null; unitLabel?: string | null;
       photos: { id: string; thumbUrl: string | null; url: string }[];
     }[];
   };
@@ -455,6 +455,20 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
           {w.reports.length === 0 ? (
             <div className="card card-pad muted">Aucun rapport pour l’instant. Les ouvriers les créent depuis l’app mobile, ou utilisez le bouton ci-dessus.</div>
           ) : (
+          <>
+          {w.reports.some((r) => r.unitLabel) && (
+            // chantier à plusieurs logements : où en est chaque étage (un rapport signé par client)
+            <div className="card card-pad" style={{ marginBottom: '0.8rem' }}>
+              <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.4rem' }}>Rapports par étage / logement</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                {[...new Set(w.reports.map((r) => r.unitLabel ?? 'Tout le chantier'))].map((u) => {
+                  const mine = w.reports.filter((r) => (r.unitLabel ?? 'Tout le chantier') === u);
+                  const signed = mine.filter((r) => r.status === 'signed').length;
+                  return <span key={u} className={`badge ${signed ? 'ok' : 'warn'}`}>{u} · {signed ? `${signed} signé${signed > 1 ? 's' : ''}` : 'à signer'}</span>;
+                })}
+              </div>
+            </div>
+          )}
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
             {w.reports.map((r) => (
               <div key={r.id} className="card card-pad">
@@ -465,6 +479,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
                     : <span className="badge warn">{tr("Brouillon")}</span>}
                 </div>
                 {r.kind === 'reception' && <div><span className="badge primary">PV de réception{r.receptionResult === 'with_reserves' ? ' · avec réserves' : r.receptionResult === 'refused' ? ' · refusé' : ''}</span></div>}
+                {r.unitLabel && <div style={{ fontWeight: 600, fontSize: '0.88rem', marginTop: '0.2rem' }}>{r.unitLabel}</div>}
                 <div className="muted" style={{ fontSize: '0.82rem' }}>par {r.authorName}</div>
                 {r.workDone && <p style={{ fontSize: '0.88rem', margin: '0.4rem 0 0', whiteSpace: 'pre-wrap' }}>{r.workDone.slice(0, 160)}</p>}
                 {r.photos.length > 0 && (
@@ -495,6 +510,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
               </div>
             ))}
           </div>
+          </>
           )}
           {!isSales && <WorksiteMediaGallery worksiteId={w.id} />}
         </>

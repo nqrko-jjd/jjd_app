@@ -659,7 +659,7 @@ async function loadWorksite(u: PortalUser, id: string) {
       acp: { select: { id: true, name: true } },
       manager: { select: { displayName: true, firstName: true, phone: true } },
       documents: { orderBy: { issuedOn: 'desc' } },
-      reports: { where: { status: 'signed' }, orderBy: { date: 'desc' }, include: { photos: true } },
+      reports: { where: { status: 'signed' }, orderBy: { date: 'desc' }, include: { photos: true, unit: { select: { contactId: true } } } },
       thread: {
         include: {
           // seuls les messages destinés au client, + les photos/vidéos internes
@@ -670,6 +670,10 @@ async function loadWorksite(u: PortalUser, id: string) {
     },
   });
   if (!w) throw new HttpError(404, 'Chantier introuvable');
+  // Chantier à plusieurs lots (un rapport signé par étage) : l'occupant d'un lot ne voit que les rapports de SON lot
+  // (+ ceux du chantier entier). Le client qui paie, l'ACP, le syndic et le promoteur voient tout.
+  const seesAll = !!(u.syndicId || u.promoterId) || (!!u.contactId && (w.clientId === u.contactId || w.acpId === u.contactId));
+  if (!seesAll) w.reports = w.reports.filter((r) => !r.unitId || (!!u.contactId && r.unit?.contactId === u.contactId));
   return w;
 }
 
@@ -735,7 +739,7 @@ portalRouter.get(
       })),
       reports: w.reports.map((r) => ({
         id: r.id, date: r.date, authorName: r.authorName, workDone: r.workDone, notes: r.notes,
-        clientName: r.clientName, signedAt: r.signedAt,
+        clientName: r.clientName, signedAt: r.signedAt, unitLabel: r.unitLabel,
         photos: r.photos.map((p) => ({ id: p.id, url: p.url, thumbUrl: p.thumbUrl, caption: p.caption })),
       })),
       messages: messages.filter((m) => m.kind !== 'photo' && m.kind !== 'video').map((m) => ({

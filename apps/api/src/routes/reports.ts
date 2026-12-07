@@ -12,7 +12,28 @@ const reportInclude = {
   photos: { orderBy: { createdAt: 'asc' } },
   worksite: { select: { id: true, ref: true, title: true, address: true, box: true, postalCode: true, city: true, client: { select: { name: true } }, acp: { select: { name: true } } } },
   author: { select: { email: true } },
+  unit: { select: { id: true, label: true, floor: true, door: true, occupantName: true, contact: { select: { name: true } } } },
 } as const;
+
+type UnitLite = { label: string; floor: string | null; door: string | null; occupantName: string | null; contact: { name: string } | null };
+/** « 2e étage · App 2A – Mme Martin » : ce qu'on lit sur le rapport, le PDF et le portail. */
+export function unitDisplay(u: UnitLite): string {
+  const where = [u.floor, u.label, u.door].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ');
+  const who = u.contact?.name ?? u.occupantName;
+  return who ? `${where} – ${who}` : where;
+}
+
+/** Lot choisi pour un rapport : doit appartenir à l'immeuble du chantier ; sinon un libellé libre (« 3e étage »). */
+async function resolveUnit(worksiteId: string, unitId: string | null | undefined, unitLabel: string | null | undefined) {
+  if (unitId === undefined && unitLabel === undefined) return {};
+  if (unitId) {
+    const ws = await prisma.worksite.findUnique({ where: { id: worksiteId }, select: { acpId: true } });
+    const unit = await prisma.buildingUnit.findUnique({ where: { id: unitId }, include: { contact: { select: { name: true } } } });
+    if (!unit || !ws?.acpId || unit.acpId !== ws.acpId) throw new HttpError(422, 'Ce lot n’appartient pas à l’immeuble du chantier');
+    return { unitId, unitLabel: unitDisplay(unit) };
+  }
+  return { unitId: null, unitLabel: unitLabel?.trim() || null };
+}
 
 interface ReportWithWorksite { worksite: { acp: { name: string } | null } & Record<string, unknown> }
 function shapeReport<T extends ReportWithWorksite>(r: T) {
@@ -43,6 +64,31 @@ worksiteReportsRouter.get(
   }),
 );
 
+/** Étages / lots de l'immeuble du chantier, avec l'état de leurs rapports (brouillon en cours, signés) — choix au début du rapport. */
+worksiteReportsRouter.get(
+  '/units',
+  requireAuth(...STAFF),
+  asyncHandler(async (req, res) => {
+    const ws = await prisma.worksite.findUnique({ where: { id: req.params.worksiteId }, select: { acpId: true } });
+    if (!ws) throw new HttpError(404, 'Chantier introuvable');
+    const [units, reports] = await Promise.all([
+      ws.acpId ? prisma.buildingUnit.findMany({ where: { acpId: ws.acpId }, orderBy: [{ position: 'asc' }, { label: 'asc' }], include: { contact: { select: { name: true, phone: true, email: true } } } }) : [],
+      prisma.worksiteReport.findMany({ where: { worksiteId: req.params.worksiteId, kind: { not: 'reception' } }, select: { id: true, status: true, unitId: true, unitLabel: true, signedAt: true } }),
+    ]);
+    const stats = (match: (r: (typeof reports)[number]) => boolean) => {
+      const mine = reports.filter(match);
+      return { draftId: mine.find((r) => r.status === 'draft')?.id ?? null, signed: mine.filter((r) => r.status === 'signed').length };
+    };
+    // étages saisis à la main sur ce chantier (immeuble sans fiches de lots) : on les repropose
+    const free = [...new Set(reports.filter((r) => !r.unitId && r.unitLabel).map((r) => r.unitLabel!))];
+    res.json({
+      units: units.map((u) => ({ id: u.id, label: u.label, floor: u.floor, door: u.door, occupant: u.contact?.name ?? u.occupantName, display: unitDisplay(u), ...stats((r) => r.unitId === u.id) })),
+      freeLabels: free.map((label) => ({ label, ...stats((r) => !r.unitId && r.unitLabel === label) })),
+      whole: stats((r) => !r.unitId && !r.unitLabel),
+    });
+  }),
+);
+
 worksiteReportsRouter.post(
   '/',
   requireAuth(...STAFF),
@@ -55,6 +101,7 @@ worksiteReportsRouter.post(
       data: {
         worksiteId,
         eventId: data.eventId ?? null,
+        ...(await resolveUnit(worksiteId, data.unitId, data.unitLabel)),
         authorId: req.user!.id,
         authorName: await authorName(req.user!.id),
         date: data.date ?? new Date(),
@@ -116,6 +163,7 @@ reportsRouter.patch(
         notes: data.notes ?? undefined,
         date: data.date ?? undefined,
         eventId: data.eventId === undefined ? undefined : data.eventId,
+        ...(await resolveUnit(existing.worksiteId, data.unitId, data.unitLabel)),
       },
       include: reportInclude,
     });
@@ -178,7 +226,7 @@ reportsRouter.post(
       update: {},
     });
     await prisma.message.create({
-      data: { threadId: thread.id, authorName: updated.authorName, kind: 'status', body: `Rapport d'intervention signé par ${clientName}` },
+      data: { threadId: thread.id, authorName: updated.authorName, kind: 'status', body: `Rapport d'intervention${updated.unitLabel ? ` (${updated.unitLabel})` : ''} signé par ${clientName}` },
     });
 
     res.json({ report: shapeReport(updated) });

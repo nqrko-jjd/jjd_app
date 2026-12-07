@@ -438,6 +438,8 @@ model BuildingUnit {
   acpId String
   acp   Contact @relation("AcpUnit", fields: [acpId], references: [id], onDelete: Cascade)
 
+  reports WorksiteReport[]
+
   @@index([acpId])
 }
 
@@ -1373,10 +1375,16 @@ model WorksiteReport {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
+  // Étage / lot concerné quand un même chantier couvre plusieurs logements (un rapport signé par lot, une seule facture)
+  unitId        String?
+  unit          BuildingUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  unitLabel     String? // libellé figé au moment du rapport (« 2e étage – Mme Martin »), ou texte libre sans fiche lot
+
   photos ReportPhoto[]
   reserves ReportReserve[]
 
   @@index([worksiteId])
+  @@index([unitId])
 }
 
 model ReportPhoto {

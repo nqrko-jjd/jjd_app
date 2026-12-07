@@ -40,10 +40,10 @@ export async function renderReportPdf(reportId: string): Promise<{ buffer: Buffe
     .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .photos img { width: 100%; height: 120px; object-fit: cover; border-radius: 6px; }
     .sig { max-height: 70px; }
   </style></head><body>
-    <div class="head"><div><h1>Rapport d’intervention</h1><div class="muted">${esc(w.ref)} — ${esc(w.title)}</div></div>
+    <div class="head"><div><h1>Rapport d’intervention</h1><div class="muted">${esc(w.ref)} — ${esc(w.title)}</div>${r.unitLabel ? `<div style="margin-top:4px;font-weight:700;color:#173f34">${esc(r.unitLabel)}</div>` : ''}</div>
     <div style="text-align:right"><strong>${esc(co.name)}</strong><br>${esc(co.vat)}<br>${esc(co.email)}</div></div>
     <div class="grid">
-      <div class="card"><div class="lbl">Lieu</div>${esc(w.acp?.name ?? '')}${w.acp ? '<br>' : ''}${esc(addr)}${w.unitLabel ? `<br>${esc(w.unitLabel)}` : ''}</div>
+      <div class="card"><div class="lbl">Lieu</div>${esc(w.acp?.name ?? '')}${w.acp ? '<br>' : ''}${esc(addr)}${r.unitLabel ? `<br><strong>${esc(r.unitLabel)}</strong>` : w.unitLabel ? `<br>${esc(w.unitLabel)}` : ''}</div>
       <div class="card"><div class="lbl">Intervention</div>Le ${formatDateBE(r.date)}<br>Par ${esc(r.authorName)}</div>
     </div>
     ${r.workDone ? `<div class="card"><div class="lbl">Travaux réalisés</div><div class="txt">${esc(r.workDone)}</div></div>` : ''}
@@ -51,7 +51,7 @@ export async function renderReportPdf(reportId: string): Promise<{ buffer: Buffe
     ${photos.length ? `<div class="card"><div class="lbl">Photos</div><div class="photos">${photos.map((p) => `<img src="${p}">`).join('')}</div></div>` : ''}
     <div class="card"><div class="lbl">Signature</div>${r.clientName ? `${esc(r.clientName)}, ` : ''}${r.signedAt ? `le ${formatDateBE(r.signedAt)}` : ''}${sig ? `<br><img class="sig" src="${sig}">` : ''}</div>
   </body></html>`;
-  return { buffer: await renderHtmlPdf(html), filename: `Rapport-${w.ref}-${new Date(r.date).toISOString().slice(0, 10)}.pdf` };
+  return { buffer: await renderHtmlPdf(html), filename: `Rapport-${w.ref}${r.unitLabel ? `-${r.unitLabel.split(' – ')[0]!.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '')}` : ''}-${new Date(r.date).toISOString().slice(0, 10)}.pdf` };
 }
 
 /** Rapports signés couverts par une facture ACP (même période que le bloc « Intervention »), au plus 5. */
@@ -64,7 +64,7 @@ export async function signedReportsForDocument(doc: { worksiteId: string | null;
   });
   const rows = await prisma.worksiteReport.findMany({
     where: { worksiteId: doc.worksiteId, status: 'signed', date: { lte: new Date(until.getTime() + 86_400_000), ...(previous?.issuedOn ? { gt: previous.issuedOn } : {}) } },
-    orderBy: { date: 'asc' }, select: { id: true }, take: 5,
+    orderBy: { date: 'asc' }, select: { id: true }, take: 12, // un rapport par étage sur les chantiers à plusieurs lots
   });
   return rows.map((r) => r.id);
 }

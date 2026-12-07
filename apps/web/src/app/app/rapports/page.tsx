@@ -14,6 +14,7 @@ interface ReportRow {
   workDone: string | null;
   notes: string | null;
   clientName: string | null;
+  unitLabel?: string | null;
   reviewStatus: ReportReviewStatus;
   reviewNote: string | null;
   worksite: { id: string; ref: string; title: string };
@@ -60,7 +61,7 @@ function ReviewCard({ r, reload }: { r: ReportRow; reload: () => void }) {
     <div className="card card-pad" style={{ marginBottom: '0.7rem' }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <div style={{ fontWeight: 700 }}>{r.worksite.ref} · {r.authorName}</div>
+          <div style={{ fontWeight: 700 }}>{r.worksite.ref}{r.unitLabel ? ` · ${r.unitLabel}` : ''} · {r.authorName}</div>
           <div className="muted" style={{ fontSize: '0.82rem' }}>
             {new Date(r.date).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })} · {new Date(r.date).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })}
           </div>

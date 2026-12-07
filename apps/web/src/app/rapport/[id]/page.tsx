@@ -5,7 +5,7 @@ import { formatDateBE } from '@/lib/ui';
 
 interface Report {
   id: string; date: string; authorName: string; workDone: string | null; notes: string | null;
-  status: string; clientName: string | null; signatureUrl: string | null; signedAt: string | null;
+  status: string; clientName: string | null; signatureUrl: string | null; signedAt: string | null; unitLabel?: string | null;
   photos: { id: string; url: string; caption: string | null }[];
   worksite: {
     ref: string; title: string; address: string | null; box: string | null; postalCode: string | null; city: string | null;
@@ -59,6 +59,7 @@ export default function ReportPrint({ params }: { params: Promise<{ id: string }
         <table className="meta">
           <tbody>
             <tr><td>Chantier</td><td>{w.title}</td></tr>
+            {r.unitLabel && <tr><td>Étage / logement</td><td><strong>{r.unitLabel}</strong></td></tr>}
             {w.building && <tr><td>Immeuble</td><td>{w.building.name}</td></tr>}
             {w.client && <tr><td>Client</td><td>{w.client.name}</td></tr>}
             {addr && <tr><td>Adresse</td><td>{addr}</td></tr>}

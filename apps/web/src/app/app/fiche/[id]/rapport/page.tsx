@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { api, apiUpload } from '@/lib/api';
 import { PageHead } from '@/lib/ui';
 import { SignaturePad } from '@/components/SignaturePad';
+import { Lightbox } from '@/components/Lightbox';
 
 interface Report {
   id: string; status: string; kind?: string; workDone: string | null; notes: string | null; clientName: string | null;
@@ -34,6 +35,7 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
   const [occEmail, setOccEmail] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const [delAsk, setDelAsk] = useState(false);
+  const [lb, setLb] = useState<number | null>(null);
 
   const loadUnits = useCallback(async () => {
     const u = await api<Units>(`/api/worksites/${worksiteId}/reports/units`);
@@ -250,12 +252,13 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
 
       <div className="card card-pad" style={{ marginBottom: '1.2rem' }}>
         <div className="muted" style={{ marginBottom: '0.4rem' }}>Photos ({report.photos.length})</div>
+        {lb != null && <Lightbox items={report.photos.map((p) => ({ id: p.id, url: p.url, thumbUrl: p.thumbUrl }))} index={lb} onClose={() => setLb(null)} />}
         {report.photos.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: '0.7rem' }}>
-            {report.photos.map((p) => (
+            {report.photos.map((p, k) => (
               <span key={p.id} style={{ position: 'relative', display: 'inline-block' }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.thumbUrl ?? p.url} alt="" style={{ width: 74, height: 74, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line)' }} />
+                <img onClick={() => setLb(k)} src={p.thumbUrl ?? p.url} alt="" style={{ cursor: 'zoom-in', width: 74, height: 74, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line)' }} />
                 <button type="button" aria-label={tr('Retirer la photo')} title={tr('Retirer la photo')} onClick={() => removePhoto(p.id)}
                   style={{ position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, border: 0, background: 'rgba(0,0,0,.7)', color: '#fff', cursor: 'pointer', fontSize: 12, lineHeight: '22px', padding: 0 }}>✕</button>
               </span>

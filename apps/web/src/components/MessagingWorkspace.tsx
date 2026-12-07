@@ -9,6 +9,7 @@ import { api, apiUpload } from '@/lib/api';
 import { importWhatsappZip } from '@/lib/whatsapp-zip';
 import { useAuth } from '@/lib/auth';
 import { Avatar } from '@/lib/ui';
+import { Lightbox } from '@/components/Lightbox';
 import { Search, Paperclip, Send, Building2, ArrowLeft, Mic, Square } from 'lucide-react';
 import { useVoiceRecorder } from '@/lib/useVoiceRecorder';
 import { useMentionInput, splitMentions } from '@/lib/useMentionInput';
@@ -131,6 +132,8 @@ function MessagerieInner({worksiteId, compact=false, active=true}: {worksiteId?:
   const reloadConvo = selected?.kind === 'general' ? reloadGen : reloadWs;
   const messages = convo?.messages ?? [];
   const media = messages.filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl);
+  const [lb, setLb] = useState<number | null>(null); // visionneuse sur toutes les photos/vidéos de la conversation
+  const openMedia = (id: string) => setLb(Math.max(0, media.findIndex((x) => x.id === id)));
 
   // rafraîchissement léger — pas de push temps réel, on repasse régulièrement
   useEffect(() => {
@@ -272,6 +275,7 @@ function MessagerieInner({worksiteId, compact=false, active=true}: {worksiteId?:
 
   return (
     <div ref={workspaceRef} className={worksiteId?'msg-workspace embedded':'msg-workspace full'}>
+      {lb != null && <Lightbox items={media.map((m) => ({ id: m.id, url: m.fileUrl!, thumbUrl: m.thumbUrl, caption: m.body, date: m.createdAt, video: m.kind === 'video' }))} index={lb} onClose={() => setLb(null)} />}
       {actionError && <div className="card card-pad" role="alert" style={{borderColor:'var(--crit)',marginBottom:'1rem'}}>{actionError}</div>}
       {worksiteId && <div className="worksite-discussion-head">
         <div><h3>Discussion du chantier</h3><p>Le même fil que dans la messagerie. Les photos restent internes tant que vous ne les partagez pas.</p></div>
@@ -384,14 +388,14 @@ function MessagerieInner({worksiteId, compact=false, active=true}: {worksiteId?:
                   <div className="msg-gallery">
                     {media.map((m) => (
                       <div key={m.id} style={{ position: 'relative' }}>
-                        <a href={m.fileUrl!} target="_blank" rel="noreferrer" title={`${m.authorName ?? ''} · ${timeFull(m.createdAt)}${m.body ? ` · ${m.body}` : ''}`}>
+                        <button type="button" onClick={() => openMedia(m.id)} title={`${m.authorName ?? ''} · ${timeFull(m.createdAt)}${m.body ? ` · ${m.body}` : ''}`} style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in', display: 'block', width: '100%' }}>
                           {m.kind === 'photo' ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img src={m.thumbUrl ?? m.fileUrl!} alt="" />
                           ) : (
                             <video src={m.fileUrl!} preload="metadata" muted />
                           )}
-                        </a>
+                        </button>
                         {isOffice && audience === 'internal' && (
                           <button
                             type="button"
@@ -422,10 +426,10 @@ function MessagerieInner({worksiteId, compact=false, active=true}: {worksiteId?:
                       <div className="msg-bubble-col">
                         <div className="msg-bubble-meta">{mine ? 'Toi' : m.authorName} · {timeFull(m.createdAt)}</div>
                         {m.kind === 'photo' && m.fileUrl ? (
-                          <a href={m.fileUrl} target="_blank" rel="noreferrer">
+                          <button type="button" onClick={() => openMedia(m.id)} style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={m.thumbUrl ?? m.fileUrl} alt="" className="msg-bubble-img" />
-                          </a>
+                          </button>
                         ) : m.kind === 'video' && m.fileUrl ? (
                           <video src={m.fileUrl} controls preload="metadata" className="msg-bubble-img" />
                         ) : m.kind === 'audio' && m.fileUrl ? (

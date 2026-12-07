@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, Eye, EyeOff, Play } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { formatDateBE } from '@/lib/ui';
+import { Lightbox } from '@/components/Lightbox';
 
 interface Media { id: string; kind: string; fileUrl: string | null; thumbUrl: string | null; body: string | null; createdAt: string; sharedWithClient?: boolean; audience?: string; unitId?: string | null }
 interface Unit { id: string; display: string }
@@ -28,6 +29,7 @@ export function WorksiteMediaGallery({ worksiteId }: { worksiteId: string }) {
   const [limit, setLimit] = useState(PAGE);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState('');
+  const [lb, setLb] = useState<number | null>(null); // visionneuse : index dans la liste affichée (dossier / filtre)
 
   const media = useMemo(() => (data?.messages ?? [])
     .filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl)
@@ -64,6 +66,7 @@ export function WorksiteMediaGallery({ worksiteId }: { worksiteId: string }) {
 
   return (
     <div className="card card-pad" style={{ marginTop: '1.2rem' }}>
+      {lb != null && <Lightbox items={shown.map((m) => ({ id: m.id, url: m.fileUrl!, thumbUrl: m.thumbUrl, caption: m.body, date: m.createdAt, video: m.kind === 'video' }))} index={lb} onClose={() => setLb(null)} />}
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.8rem' }}>
         <div>
           <strong>Galerie du chantier</strong>
@@ -111,7 +114,7 @@ export function WorksiteMediaGallery({ worksiteId }: { worksiteId: string }) {
       {flash && <p className="muted" role="status" style={{ margin: '0 0 0.8rem', fontSize: '0.85rem' }}>✓ {flash}</p>}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 6 }}>
-        {shown.slice(0, limit).map((m) => {
+        {shown.slice(0, limit).map((m, idx) => {
           const on = sel.has(m.id);
           const content = (
             <>
@@ -132,9 +135,9 @@ export function WorksiteMediaGallery({ worksiteId }: { worksiteId: string }) {
               {content}
             </button>
           ) : (
-            <a key={m.id} href={m.fileUrl!} target="_blank" rel="noreferrer" title={formatDateBE(m.createdAt)} style={{ position: 'relative', display: 'block', border: '3px solid transparent' }}>
+            <button key={m.id} type="button" onClick={() => setLb(idx)} title={formatDateBE(m.createdAt)} style={{ position: 'relative', display: 'block', padding: 0, background: 'none', cursor: 'zoom-in', border: '3px solid transparent' }}>
               {content}
-            </a>
+            </button>
           );
         })}
       </div>

@@ -1,6 +1,7 @@
 'use client';
 import { tr } from '@/lib/ui-language';
 import { ContactsDialog } from '@/components/ContactRoleEditor';
+import { Lightbox, type LightboxItem } from '@/components/Lightbox';
 import { HardHat } from 'lucide-react';
 import { SkeletonRows, EmptyState, ErrorState } from '@/components/States';
 import { use, useMemo, useState, useEffect } from 'react';
@@ -85,6 +86,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
   const [invoicing, setInvoicing] = useState<string | null>(null);
   // suppression d'un brouillon (rapport ou PV) : 2 clics, le second confirme
   const [delAsk, setDelAsk] = useState<string | null>(null);
+  const [rlb, setRlb] = useState<{ items: LightboxItem[]; index: number } | null>(null); // photos d'un rapport en visionneuse
   const [delErr, setDelErr] = useState<string | null>(null);
   const [tab, setTab] = useState<'overview' | 'planning' | 'tasks' | 'finances' | 'photos' | 'files' | 'mails' | 'discussion'>('overview');
   // lien direct vers un onglet : /app/chantiers/<id>?tab=planning
@@ -478,6 +480,7 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
               </div>
             </div>
           )}
+          {rlb && <Lightbox items={rlb.items} index={rlb.index} onClose={() => setRlb(null)} />}
           {delErr && <div className="badge warn" style={{ marginBottom: '0.6rem', padding: '0.4rem 0.7rem' }}>{delErr}</div>}
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
             {w.reports.map((r) => (
@@ -494,11 +497,14 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
                 {r.workDone && <p style={{ fontSize: '0.88rem', margin: '0.4rem 0 0', whiteSpace: 'pre-wrap' }}>{r.workDone.slice(0, 160)}</p>}
                 {r.photos.length > 0 && (
                   <div style={{ display: 'flex', gap: 4, marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                    {r.photos.slice(0, 4).map((p) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img key={p.id} src={p.thumbUrl ?? p.url} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--line)' }} />
+                    {r.photos.slice(0, 4).map((p, k) => (
+                      <button key={p.id} type="button" onClick={() => setRlb({ items: r.photos.map((x) => ({ id: x.id, url: x.url, thumbUrl: x.thumbUrl, date: r.date, caption: r.unitLabel ?? null })), index: k })}
+                        style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }} aria-label="Agrandir la photo">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.thumbUrl ?? p.url} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--line)', display: 'block' }} />
+                      </button>
                     ))}
-                    {r.photos.length > 4 && <span className="muted" style={{ fontSize: '0.8rem', alignSelf: 'center' }}>+{r.photos.length - 4}</span>}
+                    {r.photos.length > 4 && <button type="button" className="muted" onClick={() => setRlb({ items: r.photos.map((x) => ({ id: x.id, url: x.url, thumbUrl: x.thumbUrl, date: r.date, caption: r.unitLabel ?? null })), index: 4 })} style={{ fontSize: '0.8rem', alignSelf: 'center', border: 0, background: 'none', cursor: 'pointer' }}>+{r.photos.length - 4}</button>}
                   </div>
                 )}
                 <div className="row" style={{ gap: '0.4rem', marginTop: '0.6rem' }}>

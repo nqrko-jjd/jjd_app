@@ -6,6 +6,7 @@ import { importWhatsappZip } from '@/lib/whatsapp-zip';
 import { useApi } from '@/lib/use-api';
 import { useAuth } from '@/lib/auth';
 import { Avatar } from '@/lib/ui';
+import { Lightbox } from '@/components/Lightbox';
 import { useVoiceRecorder } from '@/lib/useVoiceRecorder';
 import { useMentionInput, splitMentions } from '@/lib/useMentionInput';
 import { ReactionBar, GifButton, GifImage, gifUrl, type Reaction } from '@/components/MessageExtras';
@@ -46,6 +47,8 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
   const endRef = useRef<HTMLDivElement>(null);
   const clientEndRef = useRef<HTMLDivElement>(null);
   const media = (data?.messages ?? []).filter((m) => (m.kind === 'photo' || m.kind === 'video') && m.fileUrl);
+  const [lb, setLb] = useState<number | null>(null); // visionneuse sur toutes les photos/vidéos du fil
+  const openMedia = (id: string) => setLb(Math.max(0, media.findIndex((x) => x.id === id)));
   const { data: clientData, reload: reloadClient } = useApi<ClientThreadData>(
     isOffice && tab === 'client' ? `/api/worksites/${worksiteId}/thread/client` : null,
   );
@@ -134,6 +137,7 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
 
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
+      {lb != null && <Lightbox items={media.map((m) => ({ id: m.id, url: m.fileUrl!, thumbUrl: m.thumbUrl, caption: m.body, date: m.createdAt, video: m.kind === 'video' }))} index={lb} onClose={() => setLb(null)} />}
       <div className="modal-head" style={{ borderBottom: '1px solid var(--line)' }}>
         <div>
           <strong>{tr("Fil de chantier")}</strong>{' '}
@@ -176,14 +180,14 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
           <div className="thread-gallery">
             {media.map((m) => (
               <div key={m.id} style={{ position: 'relative' }}>
-                <a href={m.fileUrl!} target="_blank" rel="noreferrer" title={`${m.authorName ?? ''} · ${time(m.createdAt)}${m.body ? ` · ${m.body}` : ''}`}>
+                <button type="button" className="thread-gal-open" onClick={() => openMedia(m.id)} title={`${m.authorName ?? ''} · ${time(m.createdAt)}${m.body ? ` · ${m.body}` : ''}`} style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in', display: 'block', width: '100%' }}>
                   {m.kind === 'photo' ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={m.thumbUrl ?? m.fileUrl!} alt="" />
                   ) : (
                     <video src={m.fileUrl!} preload="metadata" muted />
                   )}
-                </a>
+                </button>
                 {isOffice && (
                   <button
                     type="button"
@@ -233,10 +237,10 @@ export function ChantierThread({ worksiteId }: { worksiteId: string }) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: mine ? 'flex-end' : 'flex-start', maxWidth: '75%' }}>
                 <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>{mine ? 'Toi' : m.authorName} · {time(m.createdAt)}</div>
                 {m.kind === 'photo' && m.fileUrl ? (
-                  <a href={m.fileUrl} target="_blank" rel="noreferrer">
+                  <button type="button" onClick={() => openMedia(m.id)} style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={m.thumbUrl ?? m.fileUrl} alt="" style={{ maxWidth: 260, borderRadius: 10, border: '1px solid var(--line)' }} />
-                  </a>
+                  </button>
                 ) : m.kind === 'video' && m.fileUrl ? (
                   <video src={m.fileUrl} controls preload="metadata" style={{ maxWidth: 280, borderRadius: 10, border: '1px solid var(--line)' }} />
                 ) : m.kind === 'audio' && m.fileUrl ? (

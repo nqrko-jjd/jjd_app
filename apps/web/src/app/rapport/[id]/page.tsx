@@ -2,6 +2,7 @@
 import { use, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatDateBE } from '@/lib/ui';
+import { Lightbox } from '@/components/Lightbox';
 
 interface Report {
   id: string; date: string; authorName: string; workDone: string | null; notes: string | null;
@@ -17,6 +18,7 @@ export default function ReportPrint({ params }: { params: Promise<{ id: string }
   const { id } = use(params);
   const [r, setR] = useState<Report | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [lb, setLb] = useState<number | null>(null);
 
   useEffect(() => {
     api<{ report: Report }>(`/api/reports/${id}`).then((x) => setR(x.report)).catch((e) => setErr((e as Error).message));
@@ -76,11 +78,12 @@ export default function ReportPrint({ params }: { params: Promise<{ id: string }
           <>
             <h2>Photos ({r.photos.length})</h2>
             <div className="photos">
-              {r.photos.map((p) => (
+              {r.photos.map((p, k) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <figure key={p.id}><img src={p.url} alt={p.caption ?? ''} />{p.caption && <figcaption>{p.caption}</figcaption>}</figure>
+                <figure key={p.id}><img src={p.url} alt={p.caption ?? ''} style={{ cursor: 'zoom-in' }} onClick={() => setLb(k)} />{p.caption && <figcaption>{p.caption}</figcaption>}</figure>
               ))}
             </div>
+            {lb != null && <Lightbox items={r.photos.map((p) => ({ id: p.id, url: p.url, caption: p.caption, date: r.date }))} index={lb} onClose={() => setLb(null)} />}
           </>
         )}
 

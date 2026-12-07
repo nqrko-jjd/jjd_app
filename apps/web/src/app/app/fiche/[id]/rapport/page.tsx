@@ -33,6 +33,7 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
   const [occPhone, setOccPhone] = useState('');
   const [occEmail, setOccEmail] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [delAsk, setDelAsk] = useState(false);
 
   const loadUnits = useCallback(async () => {
     const u = await api<Units>(`/api/worksites/${worksiteId}/reports/units`);
@@ -100,6 +101,27 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
     } finally {
       setBusy(false);
     }
+  }
+
+  // brouillon fait par erreur : on le supprime (photos comprises) et on revient au choix de l'étage / au chantier
+  async function deleteDraft() {
+    if (!report) return;
+    setBusy(true); setErr(null);
+    try {
+      await api(`/api/reports/${report.id}`, { method: 'DELETE' });
+      setReport(null); setTarget(null); setDelAsk(false);
+      const u = await loadUnits();
+      if (!u.units.length && !u.freeLabels.length) { window.location.href = `/app/chantiers/${worksiteId}`; return; }
+      setMode('pick');
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function removePhoto(photoId: string) {
+    if (!report) return;
+    try {
+      await api(`/api/reports/${report.id}/photos/${photoId}`, { method: 'DELETE' });
+      setReport({ ...report, photos: report.photos.filter((p) => p.id !== photoId) });
+    } catch (e) { setErr((e as Error).message); }
   }
 
   async function backToPick() {
@@ -231,8 +253,12 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
         {report.photos.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: '0.7rem' }}>
             {report.photos.map((p) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={p.id} src={p.thumbUrl ?? p.url} alt="" style={{ width: 74, height: 74, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line)' }} />
+              <span key={p.id} style={{ position: 'relative', display: 'inline-block' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.thumbUrl ?? p.url} alt="" style={{ width: 74, height: 74, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line)' }} />
+                <button type="button" aria-label={tr('Retirer la photo')} title={tr('Retirer la photo')} onClick={() => removePhoto(p.id)}
+                  style={{ position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, border: 0, background: 'rgba(0,0,0,.7)', color: '#fff', cursor: 'pointer', fontSize: 12, lineHeight: '22px', padding: 0 }}>✕</button>
+              </span>
             ))}
           </div>
         )}
@@ -252,6 +278,17 @@ export default function RapportChantierPage({ params }: { params: Promise<{ id: 
         {tr("Le rapport est enregistré automatiquement.")}{' '}
         {!hasChoice && <button type="button" className="linklike" style={{ background: 'none', border: 0, color: 'var(--primary, #1f6f50)', textDecoration: 'underline', cursor: 'pointer', padding: 0 }} onClick={backToPick}>{tr('Rapport pour un étage précis ?')}</button>}
       </p>
+      <div style={{ textAlign: 'center', marginTop: '1.2rem' }}>
+        {delAsk ? (
+          <span className="row" style={{ gap: '0.5rem', justifyContent: 'center' }}>
+            <span className="muted" style={{ fontSize: '0.85rem' }}>{tr('Supprimer ce brouillon et ses photos ?')}</span>
+            <button type="button" className="btn" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }} disabled={busy} onClick={deleteDraft}>{tr('Oui, supprimer')}</button>
+            <button type="button" className="btn ghost" onClick={() => setDelAsk(false)}>{tr('Annuler')}</button>
+          </span>
+        ) : (
+          <button type="button" className="btn ghost" style={{ color: 'var(--crit)' }} onClick={() => setDelAsk(true)}>{tr('Supprimer ce brouillon')}</button>
+        )}
+      </div>
     </>
   );
 }

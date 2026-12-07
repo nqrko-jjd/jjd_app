@@ -762,3 +762,10 @@
 .p-folders button { border: 1px solid var(--p-line, #e2e6df); background: #fff; border-radius: 999px; padding: 0.35rem 0.75rem; font-size: 0.82rem; cursor: pointer; color: inherit; }
 .p-folders button span { opacity: .6; margin-left: 0.2rem; }
 .p-folders button.on { background: var(--p-green-900); color: #fff; border-color: var(--p-green-900); }
+
+/* PV de réception dans « Photos & rapport » */
+.p-pv { display: inline-block; background: var(--p-green-900); color: #fff; border-radius: 6px; padding: 0.1rem 0.5rem; font-size: 0.75rem; font-weight: 600; margin-right: 0.45rem; }
+.p-reserves { margin: 0.3rem 0 0.4rem 1.1rem; padding: 0; font-size: 0.9rem; }
+.p-reserves li { margin: 0.15rem 0; }
+.p-reserves li span { color: #b45309; font-size: 0.78rem; margin-left: 0.3rem; }
+.p-reserves li.done span { color: #2f8f5b; }

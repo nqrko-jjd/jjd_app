@@ -10,6 +10,7 @@ import { formatDateBE } from '@jjd/shared';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { UPLOADS_DIR } from '../lib/media.js';
+import { resolveUnit, captureOccupant } from '../lib/units.js';
 
 /**
  * PV de réception des travaux (rapport « à la demande » pour valider une prestation avec le client) : réserves, personnes présentes,
@@ -21,6 +22,7 @@ export const pvRouter = Router();
 const include = {
   reserves: { orderBy: { position: 'asc' } },
   photos: true,
+  unit: { select: { id: true, contactId: true } },
   worksite: { select: { id: true, ref: true, title: true, address: true, box: true, postalCode: true, city: true, client: { select: { name: true, address: true, postalCode: true, city: true } } } },
 } as const;
 
@@ -39,12 +41,12 @@ pvRouter.post(
   '/',
   requireAuth(...FIELD_OFFICE),
   asyncHandler(async (req, res) => {
-    const i = z.object({ worksiteId: z.string(), quoteRef: z.string().trim().max(80).nullish() }).parse(req.body);
+    const i = z.object({ worksiteId: z.string(), quoteRef: z.string().trim().max(80).nullish(), unitId: z.string().nullish(), unitLabel: z.string().trim().max(160).nullish() }).parse(req.body);
     const ws = await prisma.worksite.findUnique({ where: { id: i.worksiteId }, select: { id: true } });
     if (!ws) throw new HttpError(404, 'Chantier introuvable');
     const quote = i.quoteRef ? null : await prisma.document.findFirst({ where: { worksiteId: ws.id, kind: 'quote', status: 'accepted' }, orderBy: { createdAt: 'desc' }, select: { number: true } });
     const r = await prisma.worksiteReport.create({
-      data: { worksiteId: ws.id, kind: 'reception', authorId: req.user!.id, authorName: await authorName(req.user!.id), quoteRef: i.quoteRef ?? quote?.number ?? null, receptionResult: 'none' },
+      data: { worksiteId: ws.id, kind: 'reception', authorId: req.user!.id, authorName: await authorName(req.user!.id), quoteRef: i.quoteRef ?? quote?.number ?? null, receptionResult: 'none', ...(await resolveUnit(ws.id, i.unitId, i.unitLabel)) },
       include,
     });
     res.status(201).json({ report: r });
@@ -61,6 +63,9 @@ const patchInput = z.object({
   notes: z.string().trim().max(3000).nullish(),
   date: z.coerce.date().optional(),
   clientName: z.string().trim().max(120).nullish(),
+  // étage / logement concerné (chantier à plusieurs lots) — même choix que pour les rapports
+  unitId: z.string().nullish(),
+  unitLabel: z.string().trim().max(160).nullish(),
 });
 pvRouter.patch(
   '/:id',
@@ -74,6 +79,7 @@ pvRouter.patch(
       data: {
         receptionResult: d.receptionResult, presentParties: d.presentParties === undefined ? undefined : d.presentParties, quoteRef: d.quoteRef === undefined ? undefined : d.quoteRef,
         placeSigned: d.placeSigned === undefined ? undefined : d.placeSigned, notes: d.notes === undefined ? undefined : d.notes, date: d.date, clientName: d.clientName === undefined ? undefined : d.clientName,
+        ...(await resolveUnit(pv.worksiteId, d.unitId, d.unitLabel)),
       },
       include,
     });
@@ -131,14 +137,18 @@ pvRouter.post(
   asyncHandler(async (req, res) => {
     const pv = await getPv(req.params.id!);
     if (pv.status === 'signed') throw new HttpError(409, 'Déjà signé');
-    const { clientName, signature } = z.object({ clientName: z.string().trim().min(2), signature: z.string().min(20) }).parse(req.body);
+    const { clientName, signature, occupantPhone, occupantEmail } = z.object({
+      clientName: z.string().trim().min(2), signature: z.string().min(20),
+      occupantPhone: z.string().trim().max(40).nullish(), occupantEmail: z.string().trim().email().max(160).or(z.literal('')).nullish(),
+    }).parse(req.body);
     const m = /^data:image\/\w+;base64,(.+)$/.exec(signature.trim());
     if (!m) throw new HttpError(422, 'Signature illisible');
     const img = await storeImage(Buffer.from(m[1]!, 'base64'));
-    const r = await prisma.worksiteReport.update({ where: { id: pv.id }, data: { clientName, signatureUrl: img.url, signedAt: new Date(), status: 'signed' }, include });
+    const unitLabel = await captureOccupant(pv.unitId, clientName, occupantPhone, occupantEmail);
+    const r = await prisma.worksiteReport.update({ where: { id: pv.id }, data: { clientName, signatureUrl: img.url, signedAt: new Date(), status: 'signed', ...(unitLabel ? { unitLabel } : {}) }, include });
     await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'pv_signed', entity: 'worksite_report', entityId: pv.id, meta: { clientName, result: pv.receptionResult } } });
     const thread = await prisma.thread.upsert({ where: { worksiteId: pv.worksiteId }, create: { worksiteId: pv.worksiteId }, update: {} });
-    await prisma.message.create({ data: { threadId: thread.id, authorName: r.authorName, kind: 'status', body: `PV de réception ${pv.receptionResult === 'with_reserves' ? 'avec réserves ' : pv.receptionResult === 'refused' ? 'refusé ' : 'sans réserve '}signé par ${clientName}` } });
+    await prisma.message.create({ data: { threadId: thread.id, authorName: r.authorName, kind: 'status', body: `PV de réception${r.unitLabel ? ` (${r.unitLabel})` : ''} ${pv.receptionResult === 'with_reserves' ? 'avec réserves ' : pv.receptionResult === 'refused' ? 'refusé ' : 'sans réserve '}signé par ${clientName}` } });
     res.json({ report: r });
   }),
 );
@@ -146,13 +156,9 @@ pvRouter.post(
 const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** PDF du PV de réception ; `?lifted=1` : PV de levée des réserves (état de chaque réserve). */
-pvRouter.get(
-  '/:id/pdf',
-  requireAuth(...FIELD_OFFICE),
-  asyncHandler(async (req, res) => {
-    const pv = await getPv(req.params.id!);
+export async function renderPvPdf(id: string, lifted: boolean): Promise<{ pdf: Buffer; filename: string }> {
+    const pv = await getPv(id);
     const co = await getCompany();
-    const lifted = req.query.lifted === '1';
     const client = pv.worksite.client;
     const addr = (x: { address?: string | null; postalCode?: string | null; city?: string | null } | null | undefined) => [x?.address, [x?.postalCode, x?.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     const result = pv.receptionResult ?? 'none';
@@ -181,7 +187,7 @@ pvRouter.get(
       <div style="text-align:right"><strong>${esc(co.name)}</strong><br>${esc(co.vat)}<br>${esc(co.email)}</div></div>
       <div class="grid">
         <div class="card"><div class="lbl">Maître d’ouvrage</div>${esc(pv.clientName ?? client?.name ?? '—')}<br><span class="muted">${esc(addr(client))}</span></div>
-        <div class="card"><div class="lbl">Ouvrage</div>${esc(pv.worksite.title)}<br><span class="muted">${esc(addr(pv.worksite))}</span>${pv.quoteRef ? `<br>Réf. devis / marché : <strong>${esc(pv.quoteRef)}</strong>` : ''}</div>
+        <div class="card"><div class="lbl">Ouvrage</div>${esc(pv.worksite.title)}<br><span class="muted">${esc(addr(pv.worksite))}</span>${pv.unitLabel ? `<br>Logement / étage : <strong>${esc(pv.unitLabel)}</strong>` : ''}${pv.quoteRef ? `<br>Réf. devis / marché : <strong>${esc(pv.quoteRef)}</strong>` : ''}</div>
       </div>
       <div class="card" style="margin-top:12px"><div class="lbl">Réception du ${formatDateBE(pv.date)}</div>
         ${pv.presentParties ? `<div>Personnes présentes : ${esc(pv.presentParties)}</div>` : ''}
@@ -191,8 +197,17 @@ pvRouter.get(
       <div class="sign"><div class="signbox"><div class="muted">Fait à ${esc(pv.placeSigned ?? '……………………')}, le ${pv.signedAt ? formatDateBE(pv.signedAt) : '……/……/………'}</div><div style="margin-top:4px">Le maître d’ouvrage${pv.clientName ? ` — ${esc(pv.clientName)}` : ''}</div>${sigImg}</div><div class="signbox"><div class="muted">L’entreprise</div><div style="margin-top:4px">${esc(co.name)}</div></div></div>
     </body></html>`;
     const pdf = await renderHtmlPdf(html);
+    const floor = pv.unitLabel ? '-' + pv.unitLabel.split(' – ')[0]!.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.]+/g, '-').replace(/^-|-$/g, '') : '';
+    return { pdf, filename: `${lifted ? 'PV-levee-reserves' : 'PV-reception'}-${pv.worksite.ref}${floor}.pdf` };
+}
+
+pvRouter.get(
+  '/:id/pdf',
+  requireAuth(...FIELD_OFFICE),
+  asyncHandler(async (req, res) => {
+    const { pdf, filename } = await renderPvPdf(req.params.id!, req.query.lifted === '1');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${lifted ? 'PV-levee-reserves' : 'PV-reception'}-${pv.worksite.ref}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.send(pdf);
   }),
 );

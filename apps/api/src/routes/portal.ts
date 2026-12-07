@@ -24,6 +24,7 @@ import { asyncHandler, HttpError } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
 import { attachPortalUser, requirePortal, signPortalToken, demoPortalBlocked, demoShortcutAllowed, worksiteScope, buildingScope, portalFull, type PortalUser } from '../lib/portal.js';
 import { unitDisplay } from '../lib/units.js';
+import { renderPvPdf } from './pv.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
 import { getCompany } from '../lib/documents.js';
@@ -660,7 +661,7 @@ async function loadWorksite(u: PortalUser, id: string) {
       acp: { select: { id: true, name: true } },
       manager: { select: { displayName: true, firstName: true, phone: true } },
       documents: { orderBy: { issuedOn: 'desc' } },
-      reports: { where: { status: 'signed' }, orderBy: { date: 'desc' }, include: { photos: true, unit: { select: { contactId: true } } } },
+      reports: { where: { status: 'signed' }, orderBy: { date: 'desc' }, include: { photos: true, reserves: { orderBy: { position: 'asc' } }, unit: { select: { contactId: true } } } },
       thread: {
         include: {
           // seuls les messages destinés au client, + les photos/vidéos internes
@@ -746,6 +747,8 @@ portalRouter.get(
       reports: w.reports.map((r) => ({
         id: r.id, date: r.date, authorName: r.authorName, workDone: r.workDone, notes: r.notes,
         clientName: r.clientName, signedAt: r.signedAt, unitLabel: r.unitLabel,
+        kind: r.kind, receptionResult: r.receptionResult,
+        reserves: r.kind === 'reception' ? r.reserves.map((x) => ({ id: x.id, description: x.description, liftedAt: x.liftedAt })) : [],
         photos: r.photos.map((p) => ({ id: p.id, url: p.url, thumbUrl: p.thumbUrl, caption: p.caption })),
       })),
       messages: messages.filter((m) => m.kind !== 'photo' && m.kind !== 'video').map((m) => ({
@@ -758,6 +761,21 @@ portalRouter.get(
       threadClosed: !!w.thread?.closedAt,
       threadId: w.thread?.id ?? null,
     });
+  }),
+);
+
+/** PDF d'un PV de réception signé (ou de levée des réserves) — uniquement s'il est visible pour ce client (même règle d'étage). */
+portalRouter.get(
+  '/worksites/:id/pv/:pvId/pdf',
+  requirePortal,
+  asyncHandler(async (req, res) => {
+    const w = await loadWorksite(req.portalUser!, req.params.id!);
+    const pv = w.reports.find((r) => r.id === req.params.pvId && r.kind === 'reception');
+    if (!pv) throw new HttpError(404, 'PV introuvable');
+    const { pdf, filename } = await renderPvPdf(pv.id, req.query.lifted === '1');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(pdf);
   }),
 );
 

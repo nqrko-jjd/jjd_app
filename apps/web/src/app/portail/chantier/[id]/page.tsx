@@ -27,6 +27,7 @@ interface Data {
   reports: {
     id: string; date: string; authorName: string; workDone: string | null; notes: string | null;
     clientName: string | null; signedAt: string | null; unitLabel?: string | null;
+    kind?: string; receptionResult?: string | null; reserves?: { id: string; description: string; liftedAt: string | null }[];
     photos: { id: string; url: string; thumbUrl: string | null; caption: string | null }[];
   }[];
   threadClosed: boolean;
@@ -201,8 +202,22 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
                 {reports.map((r) => (
                   <div key={r.id} style={{ marginBottom: '1.1rem' }}>
                     <p className="p-note" style={{ marginBottom: '0.3rem' }}>
+                      {r.kind === 'reception' && <span className="p-pv">PV de réception{r.receptionResult === 'with_reserves' ? ' · avec réserves' : r.receptionResult === 'refused' ? ' · refusée' : ' · sans réserve'}</span>}
                       {r.unitLabel && <strong style={{ color: 'var(--p-green-900)' }}>{r.unitLabel} · </strong>}{d(r.date)} — {r.authorName}{r.clientName ? ` · signé par ${r.clientName}` : ''}
                     </p>
+                    {r.kind === 'reception' && (
+                      <>
+                        {!!r.reserves?.length && (
+                          <ol className="p-reserves">
+                            {r.reserves.map((x) => <li key={x.id} className={x.liftedAt ? 'done' : ''}>{x.description} <span>{x.liftedAt ? `levée le ${d(x.liftedAt)}` : 'à lever'}</span></li>)}
+                          </ol>
+                        )}
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', margin: '0.3rem 0' }}>
+                          <button type="button" className="p-btn-line p-btn-sm" onClick={() => portalDownload(`/worksites/${id}/pv/${r.id}/pdf`).catch(() => {})}><Download size={15} /> PV en PDF</button>
+                          {!!r.reserves?.some((x) => x.liftedAt) && <button type="button" className="p-btn-line p-btn-sm" onClick={() => portalDownload(`/worksites/${id}/pv/${r.id}/pdf?lifted=1`).catch(() => {})}><Download size={15} /> PV de levée des réserves</button>}
+                        </div>
+                      </>
+                    )}
                     {r.workDone && <p style={{ fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>{r.workDone}</p>}
                     {r.notes && <p className="p-note" style={{ marginTop: '0.3rem', whiteSpace: 'pre-wrap' }}>Remarques : {r.notes}</p>}
                     {r.photos.length > 0 && (

@@ -83,6 +83,9 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [invoicing, setInvoicing] = useState<string | null>(null);
+  // suppression d'un brouillon (rapport ou PV) : 2 clics, le second confirme
+  const [delAsk, setDelAsk] = useState<string | null>(null);
+  const [delErr, setDelErr] = useState<string | null>(null);
   const [tab, setTab] = useState<'overview' | 'planning' | 'tasks' | 'finances' | 'photos' | 'files' | 'mails' | 'discussion'>('overview');
   // lien direct vers un onglet : /app/chantiers/<id>?tab=planning
   useEffect(() => {
@@ -459,16 +462,23 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
           {w.reports.some((r) => r.unitLabel) && (
             // chantier à plusieurs logements : où en est chaque étage (un rapport signé par client)
             <div className="card card-pad" style={{ marginBottom: '0.8rem' }}>
-              <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.4rem' }}>Rapports par étage / logement</div>
+              <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.4rem' }}>Rapports et PV par étage / logement</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                 {[...new Set(w.reports.map((r) => r.unitLabel ?? 'Tout le chantier'))].map((u) => {
                   const mine = w.reports.filter((r) => (r.unitLabel ?? 'Tout le chantier') === u);
-                  const signed = mine.filter((r) => r.status === 'signed').length;
-                  return <span key={u} className={`badge ${signed ? 'ok' : 'warn'}`}>{u} · {signed ? `${signed} signé${signed > 1 ? 's' : ''}` : 'à signer'}</span>;
+                  const rap = mine.filter((r) => r.kind !== 'reception'), pv = mine.filter((r) => r.kind === 'reception');
+                  const ok = (l: typeof mine) => l.filter((r) => r.status === 'signed').length;
+                  const parts = [
+                    rap.length ? (ok(rap) ? `${ok(rap)} rapport${ok(rap) > 1 ? 's' : ''} signé${ok(rap) > 1 ? 's' : ''}` : 'rapport à signer') : null,
+                    pv.length ? (ok(pv) ? `PV signé` : 'PV à signer') : null,
+                  ].filter(Boolean);
+                  const allOk = mine.every((r) => r.status === 'signed');
+                  return <span key={u} className={`badge ${allOk ? 'ok' : 'warn'}`}>{u} · {parts.join(' · ')}</span>;
                 })}
               </div>
             </div>
           )}
+          {delErr && <div className="badge warn" style={{ marginBottom: '0.6rem', padding: '0.4rem 0.7rem' }}>{delErr}</div>}
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
             {w.reports.map((r) => (
               <div key={r.id} className="card card-pad">
@@ -495,6 +505,15 @@ export default function ChantierDetail({ params }: { params: Promise<{ id: strin
                   {r.kind === 'reception'
                     ? <Link className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} href={`/app/pv/${r.id}`}>Ouvrir le PV →</Link>
                     : <a className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} href={`/rapport/${r.id}`} target="_blank" rel="noreferrer">Voir / imprimer →</a>}
+                  {r.status !== 'signed' && (delAsk === r.id ? (
+                    <>
+                      <button className="btn" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem', color: 'var(--crit)', borderColor: 'var(--crit)' }}
+                        onClick={async () => { setDelErr(null); try { await api(`/api/reports/${r.id}`, { method: 'DELETE' }); setDelAsk(null); reload(); } catch (e) { setDelErr((e as Error).message); } }}>Oui, supprimer</button>
+                      <button className="btn ghost" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} onClick={() => setDelAsk(null)}>Annuler</button>
+                    </>
+                  ) : (
+                    <button className="btn ghost" style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }} title="Supprimer ce brouillon (photos comprises)" onClick={() => { setDelAsk(r.id); setDelErr(null); }}>Supprimer</button>
+                  ))}
                   {r.status === 'signed' && (
                     <button
                       className="btn primary"

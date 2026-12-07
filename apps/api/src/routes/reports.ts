@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { worksiteReportInput, reportSignInput, reportReviewInput, normalizeName } from '@jjd/shared';
+import { worksiteReportInput, reportSignInput, reportReviewInput } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, FIELD_OFFICE } from '../lib/auth.js';
 import { storeImage } from '../lib/media.js';
-import { unitDisplay } from '../lib/units.js';
+import { unitDisplay, resolveUnit, captureOccupant } from '../lib/units.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -15,18 +15,6 @@ const reportInclude = {
   author: { select: { email: true } },
   unit: { select: { id: true, label: true, floor: true, door: true, occupantName: true, contact: { select: { name: true } } } },
 } as const;
-
-/** Lot choisi pour un rapport : doit appartenir à l'immeuble du chantier ; sinon un libellé libre (« 3e étage »). */
-async function resolveUnit(worksiteId: string, unitId: string | null | undefined, unitLabel: string | null | undefined) {
-  if (unitId === undefined && unitLabel === undefined) return {};
-  if (unitId) {
-    const ws = await prisma.worksite.findUnique({ where: { id: worksiteId }, select: { acpId: true } });
-    const unit = await prisma.buildingUnit.findUnique({ where: { id: unitId }, include: { contact: { select: { name: true } } } });
-    if (!unit || !ws?.acpId || unit.acpId !== ws.acpId) throw new HttpError(422, 'Ce lot n’appartient pas à l’immeuble du chantier');
-    return { unitId, unitLabel: unitDisplay(unit) };
-  }
-  return { unitId: null, unitLabel: unitLabel?.trim() || null };
-}
 
 interface ReportWithWorksite { worksite: { acp: { name: string } | null } & Record<string, unknown> }
 function shapeReport<T extends ReportWithWorksite>(r: T) {
@@ -66,7 +54,8 @@ worksiteReportsRouter.get(
     if (!ws) throw new HttpError(404, 'Chantier introuvable');
     const [units, reports] = await Promise.all([
       ws.acpId ? prisma.buildingUnit.findMany({ where: { acpId: ws.acpId }, orderBy: [{ position: 'asc' }, { label: 'asc' }], include: { contact: { select: { name: true, phone: true, email: true } } } }) : [],
-      prisma.worksiteReport.findMany({ where: { worksiteId: req.params.worksiteId, kind: { not: 'reception' } }, select: { id: true, status: true, unitId: true, unitLabel: true, signedAt: true } }),
+      // ?kind=reception : état des PV de réception par étage (sinon : rapports d'intervention)
+      prisma.worksiteReport.findMany({ where: { worksiteId: req.params.worksiteId, kind: req.query.kind === 'reception' ? 'reception' : { not: 'reception' } }, select: { id: true, status: true, unitId: true, unitLabel: true, signedAt: true } }),
     ]);
     const stats = (match: (r: (typeof reports)[number]) => boolean) => {
       const mine = reports.filter(match);
@@ -205,22 +194,7 @@ reportsRouter.post(
 
     // Lot sans occupant connu : la personne qui signe sur place devient l'occupant de la fiche du lot
     // (fiche contact créée avec le téléphone / l'e-mail relevés) — la prochaine fois, son nom est proposé d'office.
-    let unitLabel: string | undefined;
-    if (report.unitId) {
-      const unit = await prisma.buildingUnit.findUnique({ where: { id: report.unitId }, include: { contact: true } });
-      if (unit && !unit.contactId) {
-        const contact = await prisma.contact.create({
-          data: {
-            name: clientName, normalizedName: normalizeName(clientName), kind: 'individual',
-            phone: occupantPhone || null, email: occupantEmail || null, linkedAcpId: unit.acpId, source: 'manual',
-          },
-        });
-        const linked = await prisma.buildingUnit.update({ where: { id: unit.id }, data: { contactId: contact.id }, include: { contact: { select: { name: true } } } });
-        unitLabel = unitDisplay(linked);
-      } else if (unit?.contact && ((occupantPhone && !unit.contact.phone) || (occupantEmail && !unit.contact.email))) {
-        await prisma.contact.update({ where: { id: unit.contact.id }, data: { phone: unit.contact.phone || occupantPhone || null, email: unit.contact.email || occupantEmail || null } });
-      }
-    }
+    const unitLabel = await captureOccupant(report.unitId, clientName, occupantPhone, occupantEmail);
 
     const updated = await prisma.worksiteReport.update({
       where: { id: report.id },

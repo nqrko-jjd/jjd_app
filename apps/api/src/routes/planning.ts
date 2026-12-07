@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createReadStream, existsSync } from 'node:fs';
 import multer from 'multer';
 import { z } from 'zod';
-import { planningEventInput, teamInput, consumableInput, vehicleInput, vehicleDocInput, vehicleRepairInput, vehicleCostPerKm, absenceInput } from '@jjd/shared';
+import { planningEventInput, teamInput, consumableInput, vehicleInput, vehicleDocInput, vehicleRepairInput, vehicleCostPerKm, absenceInput, ABSENCE_PARTS, ABSENCE_NOON_MINUTES } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
@@ -924,7 +924,7 @@ export const absencesRouter = Router();
  * Créneaux où la personne est prévue (équipe, chef d'équipe ou conducteur) pendant une absence.
  * Seulement à partir d'aujourd'hui : on ne réécrit pas les journées passées (pointages, décomptes).
  */
-async function planningClashes(personId: string, startsOn: Date, endsOn: Date) {
+async function planningClashes(personId: string, startsOn: Date, endsOn: Date, part: string = 'full') {
   const from = startsOn.toISOString().slice(0, 10);
   const to = endsOn.toISOString().slice(0, 10);
   const today = brusselsDay(new Date());
@@ -935,17 +935,21 @@ async function planningClashes(personId: string, startsOn: Date, endsOn: Date) {
       startAt: { gte: new Date(new Date(`${lo}T00:00:00Z`).getTime() - 86400000), lt: new Date(new Date(`${to}T00:00:00Z`).getTime() + 2 * 86400000) },
       OR: [{ assignments: { some: { personId } } }, { leadPersonId: personId }, { driverPersonId: personId }, { vehicles: { some: { driverPersonId: personId } } }],
     },
-    select: { id: true, startAt: true, title: true, worksite: { select: { ref: true, title: true } } },
+    select: { id: true, startAt: true, endAt: true, title: true, worksite: { select: { ref: true, title: true } } },
     orderBy: { startAt: 'asc' },
   });
+  // demi-journée : on ne retire la personne que des créneaux entièrement dans la moitié où elle est absente ;
+  // une journée complète (07h30–17h) reste à elle — elle y travaille l'autre moitié, le bureau ajuste s'il le faut
+  const mins = (d: Date) => { const [h, m] = new Intl.DateTimeFormat('fr-BE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Brussels' }).format(d).split(':').map(Number); return h! * 60 + m!; };
+  const inHalf = (e: { startAt: Date; endAt: Date }) => part === 'am' ? mins(e.endAt) <= ABSENCE_NOON_MINUTES + 60 : part === 'pm' ? mins(e.startAt) >= ABSENCE_NOON_MINUTES : true;
   return evs
-    .filter((e) => { const d = brusselsDay(e.startAt); return d >= lo && d <= to; })
+    .filter((e) => { const d = brusselsDay(e.startAt); return d >= lo && d <= to && inHalf(e); })
     .map((e) => ({ eventId: e.id, day: brusselsDay(e.startAt), startAt: e.startAt, ref: e.worksite.ref, title: e.title || e.worksite.title }));
 }
 
 /** Met la personne en congé pour de vrai : elle quitte les créneaux de ces jours-là (équipe, chef, conducteur), Google Agenda suit. */
-async function releaseFromPlanning(personId: string, startsOn: Date, endsOn: Date) {
-  const clashes = await planningClashes(personId, startsOn, endsOn);
+async function releaseFromPlanning(personId: string, startsOn: Date, endsOn: Date, part: string = 'full') {
+  const clashes = await planningClashes(personId, startsOn, endsOn, part);
   for (const c of clashes) {
     await prisma.$transaction([
       prisma.eventAssignment.deleteMany({ where: { eventId: c.eventId, personId } }),
@@ -963,8 +967,8 @@ absencesRouter.get(
   '/clashes',
   requireAuth(...STAFF, SALES), salesView,
   asyncHandler(async (req, res) => {
-    const q = z.object({ personId: z.string().min(1), startsOn: z.coerce.date(), endsOn: z.coerce.date() }).parse(req.query);
-    res.json({ items: q.endsOn < q.startsOn ? [] : await planningClashes(q.personId, q.startsOn, q.endsOn) });
+    const q = z.object({ personId: z.string().min(1), startsOn: z.coerce.date(), endsOn: z.coerce.date(), part: z.enum(ABSENCE_PARTS).default('full') }).parse(req.query);
+    res.json({ items: q.endsOn < q.startsOn ? [] : await planningClashes(q.personId, q.startsOn, q.part === 'full' ? q.endsOn : q.startsOn, q.part) });
   }),
 );
 
@@ -1020,9 +1024,10 @@ absencesRouter.post(
     const d = absenceInput.parse(req.body);
     if (d.endsOn < d.startsOn) { res.status(400).json({ error: 'La date de fin est avant la date de début.' }); return; }
     const absence = await prisma.absence.create({
-      data: { personId: d.personId, kind: d.kind, startsOn: d.startsOn, endsOn: d.endsOn, note: d.note ?? null },
+      // demi-journée → un seul jour
+      data: { personId: d.personId, kind: d.kind, startsOn: d.startsOn, endsOn: d.part === 'full' ? d.endsOn : d.startsOn, part: d.part, note: d.note ?? null },
     });
-    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.endsOn);
+    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.endsOn, absence.part);
     await syncAbsenceToGoogle(absence.id).catch(() => {});
     res.status(201).json({ absence, released });
   }),
@@ -1040,11 +1045,14 @@ absencesRouter.patch(
         personId: d.personId ?? undefined,
         kind: d.kind ?? undefined,
         startsOn: d.startsOn ?? undefined,
-        endsOn: d.endsOn ?? undefined,
+        endsOn: d.part && d.part !== 'full' ? (d.startsOn ?? undefined) : (d.endsOn ?? undefined),
+        part: d.part ?? undefined,
         note: d.note,
       },
     });
-    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.endsOn);
+    // demi-journée sur un congé de plusieurs jours : ramené au premier jour
+    if (absence.part !== 'full' && absence.endsOn.getTime() !== absence.startsOn.getTime()) await prisma.absence.update({ where: { id: absence.id }, data: { endsOn: absence.startsOn } });
+    const released = await releaseFromPlanning(absence.personId, absence.startsOn, absence.part === 'full' ? absence.endsOn : absence.startsOn, absence.part);
     await syncAbsenceToGoogle(absence.id).catch(() => {});
     res.json({ absence, released });
   }),

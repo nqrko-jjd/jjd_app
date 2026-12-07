@@ -2,7 +2,7 @@
 import { tr, dateLocale } from '@/lib/ui-language';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { ABSENCE_KINDS, ABSENCE_KIND_LABEL } from '@jjd/shared';
+import { ABSENCE_KINDS, ABSENCE_KIND_LABEL, ABSENCE_PARTS, ABSENCE_PART_LABEL } from '@jjd/shared';
 import type { PlanAbsence, PlanPerson } from './planningTypes';
 
 // Heure locale — jamais toISOString() : décalerait la date d'un jour pour un fuseau en
@@ -27,7 +27,11 @@ export function PlanningAbsenceModal({
     startsOn: existing ? toDateInput(existing.startsOn) : prefill?.date ?? todayLocal(),
     endsOn: existing ? toDateInput(existing.endsOn) : prefill?.date ?? todayLocal(),
     note: existing?.note ?? '',
+    part: (existing?.part ?? 'full') as 'full' | 'am' | 'pm',
   }));
+  // demi-journée possible seulement sur un seul jour
+  const oneDay = !!f.startsOn && f.startsOn === f.endsOn;
+  const part = oneDay ? f.part : 'full';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // où la personne est prévue pendant ces jours : elle en sera retirée à l'enregistrement
@@ -35,10 +39,10 @@ export function PlanningAbsenceModal({
   useEffect(() => {
     if (!f.personId || !f.startsOn || !f.endsOn || f.endsOn < f.startsOn) { setClashes([]); return; }
     let live = true;
-    api<{ items: typeof clashes }>(`/api/absences/clashes?personId=${encodeURIComponent(f.personId)}&startsOn=${f.startsOn}&endsOn=${f.endsOn}`)
+    api<{ items: typeof clashes }>(`/api/absences/clashes?personId=${encodeURIComponent(f.personId)}&startsOn=${f.startsOn}&endsOn=${f.endsOn}&part=${part}`)
       .then((r) => { if (live) setClashes(r.items); }).catch(() => { if (live) setClashes([]); });
     return () => { live = false; };
-  }, [f.personId, f.startsOn, f.endsOn]);
+  }, [f.personId, f.startsOn, f.endsOn, part]);
 
   async function submit() {
     if (!f.personId || !f.startsOn || !f.endsOn) { setError('Personne et période requises.'); return; }
@@ -46,7 +50,7 @@ export function PlanningAbsenceModal({
     setBusy(true);
     setError(null);
     try {
-      const body = { personId: f.personId, kind: f.kind, startsOn: f.startsOn, endsOn: f.endsOn, note: f.note.trim() || null };
+      const body = { personId: f.personId, kind: f.kind, startsOn: f.startsOn, endsOn: f.endsOn, part, note: f.note.trim() || null };
       if (existing) await api(`/api/absences/${existing.id}`, { method: 'PATCH', body });
       else await api('/api/absences', { method: 'POST', body });
       onSaved();
@@ -78,6 +82,19 @@ export function PlanningAbsenceModal({
           </div>
           <div className="field"><label>Du</label><input className="input" type="date" value={f.startsOn} onChange={(e) => { const v = e.target.value; setF({ ...f, startsOn: v, endsOn: !f.endsOn || f.endsOn < v ? v : f.endsOn }); }} /></div>
           <div className="field"><label>Au</label><input className="input" type="date" min={f.startsOn || undefined} value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} /></div>
+          {oneDay && (
+            <div className="field full" style={{ gridColumn: '1 / -1' }}>
+              <label>Durée</label>
+              <div className="row" role="radiogroup" aria-label="Durée" style={{ gap: '0.4rem' }}>
+                {ABSENCE_PARTS.map((p) => (
+                  <button key={p} type="button" role="radio" aria-checked={part === p} className={`btn${part === p ? ' primary' : ''}`} onClick={() => setF({ ...f, part: p })}>
+                    {p === 'full' ? 'Journée entière' : ABSENCE_PART_LABEL[p]}
+                  </button>
+                ))}
+              </div>
+              {part !== 'full' && <span className="muted" style={{ fontSize: '0.8rem' }}>{part === 'am' ? 'Absent le matin (jusqu’à midi)' : 'Absent l’après-midi (à partir de midi)'} — il reste sur les créneaux de l’autre moitié de journée.</span>}
+            </div>
+          )}
           {clashes.length > 0 && (
             <div className="plan-form-warn" style={{ gridColumn: '1 / -1' }} role="status">
               <b>Déjà prévu au planning pendant cette absence</b>

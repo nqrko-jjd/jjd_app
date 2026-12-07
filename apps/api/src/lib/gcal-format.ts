@@ -1,3 +1,4 @@
+import { brusselsToDate } from './quote-plan.js';
 /**
  * Mise en forme d'un créneau du planning pour Google Agenda — même présentation que les anciennes fiches faites à la main :
  * titre « R-654 - Wavre - Matexi - Condor - App 2.2 - Silicone douche + plinthes », puis des blocs séparés, chacun avec son icône
@@ -48,8 +49,20 @@ export const GCAL_COLOR_ABSENCE = '8';
 const ABSENCE_TITLE: Record<string, string> = { leave: 'Congé', training: 'Formation', other: 'Absent' };
 const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(d); // AAAA-MM-JJ, jour belge
 /** Fiche Google d'une absence : « Congé Patrick », du premier au dernier jour inclus (Google veut le lendemain comme fin). */
-export function composeGcalAbsence(a: { kind: string; startsOn: Date; endsOn: Date; note: string | null; person: { firstName: string | null; displayName: string | null } }) {
+export function composeGcalAbsence(a: { kind: string; startsOn: Date; endsOn: Date; part?: string | null; note: string | null; person: { firstName: string | null; displayName: string | null } }) {
   const name = (a.person.firstName || a.person.displayName || '').trim();
+  // demi-journée : fiche à l'heure (07h30–12h ou 12h–17h), « Congé Bogdan (après-midi) »
+  if (a.part === 'am' || a.part === 'pm') {
+    const day = dayKey(a.startsOn);
+    return {
+      summary: `${ABSENCE_TITLE[a.kind] ?? 'Absent'} ${name} (${a.part === 'am' ? 'matin' : 'après-midi'})`,
+      description: a.note ? clean(a.note) : undefined,
+      colorId: GCAL_COLOR_ABSENCE,
+      start: brusselsToDate(day, a.part === 'am' ? '07:30' : '12:00'),
+      end: brusselsToDate(day, a.part === 'am' ? '12:00' : '17:00'),
+      allDay: false, free: true,
+    };
+  }
   const start = new Date(dayKey(a.startsOn) + 'T12:00:00Z');
   const end = new Date(dayKey(a.endsOn) + 'T12:00:00Z');
   end.setUTCDate(end.getUTCDate() + 1);

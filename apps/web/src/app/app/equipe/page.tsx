@@ -18,7 +18,7 @@ import { useSort, useColumnFilter, SortTh } from '@/lib/sort';
 import { rowNav } from '@/lib/rowNav';
 import { PERSON_FIELDS } from '@/lib/forms';
 import {
-  PERSON_ROLE_LABEL, PERSON_ROLES, WORKER_CONTRACT_LABEL, WORKSITE_STATUS_OPEN, ABSENCE_KIND_LABEL,
+  PERSON_ROLE_LABEL, PERSON_ROLES, WORKER_CONTRACT_LABEL, WORKSITE_STATUS_OPEN, ABSENCE_KIND_LABEL, absenceLabel,
   WORKFORCE_CATEGORIES, WORKFORCE_CATEGORY_LABEL, workforceCategory, isFieldWorker, type WorkforceCategory,
 } from '@jjd/shared';
 import { Users, CircleCheck, Building2, CalendarOff, CalendarPlus, UserX, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -102,7 +102,7 @@ function EquipeInner() {
   function reloadAvail() { reloadEvents(); reloadAbsences(); }
 
   const availInfo = useMemo(() => {
-    const map = new Map<string, { status: DayStatus; absenceKind?: string; nextEvent?: PlanningEv }>();
+    const map = new Map<string, { status: DayStatus; absenceKind?: string; absencePart?: string; nextEvent?: PlanningEv }>();
     for (const p of people) {
       const personEvents = events
         .filter((e) => e.assignments.some((a) => a.person.id === p.id))
@@ -110,7 +110,7 @@ function EquipeInner() {
       const todayEvent = personEvents.find((e) => toDateInput(new Date(e.startAt)) === day);
       const absence = absences.find((a) => a.personId === p.id && a.startsOn.slice(0, 10) <= day && day <= a.endsOn.slice(0, 10));
       const nextEvent = personEvents.find((e) => toDateInput(new Date(e.startAt)) >= day);
-      map.set(p.id, { status: absence ? 'unavailable' : todayEvent ? 'assigned' : 'available', absenceKind: absence?.kind, nextEvent });
+      map.set(p.id, { status: absence ? 'unavailable' : todayEvent ? 'assigned' : 'available', absenceKind: absence?.kind, absencePart: absence?.part, nextEvent });
     }
     return map;
   }, [people, events, absences, day]);
@@ -270,7 +270,7 @@ function EquipeInner() {
           {sort.rows.map((p) => {
             const info = availInfo.get(p.id);
             const status = info?.status ?? 'available';
-            const badgeLabel = status === 'assigned' ? 'Affecté' : status === 'unavailable' ? (ABSENCE_KIND_LABEL[info?.absenceKind as keyof typeof ABSENCE_KIND_LABEL] ?? 'Indisponible') : 'Disponible';
+            const badgeLabel = status === 'assigned' ? 'Affecté' : status === 'unavailable' ? (info?.absenceKind ? absenceLabel(info.absenceKind, info.absencePart) : 'Indisponible') : 'Disponible';
             const badgeTone = status === 'assigned' ? 'primary' : status === 'unavailable' ? 'warn' : 'ok';
             return (
               <div key={p.id} className="avail-card" style={p.active ? undefined : { opacity: 0.6 }}>
@@ -315,7 +315,7 @@ function EquipeInner() {
               {sort.rows.map((p) => {
                 const info = availInfo.get(p.id);
                 const status = info?.status ?? 'available';
-                const badgeLabel = status === 'assigned' ? 'Affecté' : status === 'unavailable' ? (ABSENCE_KIND_LABEL[info?.absenceKind as keyof typeof ABSENCE_KIND_LABEL] ?? 'Indisponible') : 'Disponible';
+                const badgeLabel = status === 'assigned' ? 'Affecté' : status === 'unavailable' ? (info?.absenceKind ? absenceLabel(info.absenceKind, info.absencePart) : 'Indisponible') : 'Disponible';
                 const badgeTone = status === 'assigned' ? 'primary' : status === 'unavailable' ? 'warn' : 'ok';
                 return (
                   <tr

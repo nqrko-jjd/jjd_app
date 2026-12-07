@@ -20,7 +20,7 @@ import { useSort, SortTh } from '@/lib/sort';
 import { PERSON_FIELDS } from '@/lib/forms';
 import {
   PERSON_ROLE_LABEL, WORKER_CONTRACT_LABEL, LEGAL_DOC_LABEL, LEGAL_DOC_TYPES,
-  ADJUSTMENT_TYPES, ADJUSTMENT_TYPE_LABEL, WORKSITE_STATUS_OPEN, ABSENCE_KIND_LABEL,
+  ADJUSTMENT_TYPES, ADJUSTMENT_TYPE_LABEL, WORKSITE_STATUS_OPEN, ABSENCE_KIND_LABEL, absenceLabel,
   formatHours, formatEur, loginLabel,
 } from '@jjd/shared';
 import type { PlanningEv, PlanAbsence, PlanVehicleRef, PlanPerson } from '@/components/planningTypes';
@@ -109,7 +109,7 @@ function PersonDetail({ id }: { id: string }) {
   const todayEvent = upcomingEvents.find((e) => dayOf(e.startAt) === today);
   const todayAbsence = upcomingAbsences.find((a) => a.startsOn.slice(0, 10) <= today && today <= a.endsOn.slice(0, 10));
   const todayStatus = todayAbsence ? 'unavailable' : todayEvent ? 'assigned' : 'available';
-  const todayBadgeLabel = todayStatus === 'assigned' ? 'Affecté' : todayStatus === 'unavailable' ? (ABSENCE_KIND_LABEL[todayAbsence?.kind as keyof typeof ABSENCE_KIND_LABEL] ?? 'Indisponible') : 'Disponible';
+  const todayBadgeLabel = todayStatus === 'assigned' ? 'Affecté' : todayStatus === 'unavailable' ? (todayAbsence ? absenceLabel(todayAbsence.kind, todayAbsence.part) : 'Indisponible') : 'Disponible';
   const todayBadgeTone = todayStatus === 'assigned' ? 'primary' : todayStatus === 'unavailable' ? 'warn' : 'ok';
   const worksitesActive = useMemo(() => [...(wsData?.items ?? [])].sort((a, b) => a.ref.localeCompare(b.ref)), [wsData]);
   const rosterPeople = rosterData?.items ?? [];
@@ -335,7 +335,7 @@ function PersonDetail({ id }: { id: string }) {
               {upcomingAbsences.map((a) => (
                 <div key={a.id} className="row" style={{ justifyContent: 'space-between', fontSize: '0.85rem' }}>
                   <span>{formatDateBE(a.startsOn)}{a.startsOn !== a.endsOn ? ` → ${formatDateBE(a.endsOn)}` : ''}</span>
-                  <span className="badge warn">{ABSENCE_KIND_LABEL[a.kind as keyof typeof ABSENCE_KIND_LABEL] ?? a.kind}</span>
+                  <span className="badge warn">{absenceLabel(a.kind, a.part)}</span>
                 </div>
               ))}
             </div>

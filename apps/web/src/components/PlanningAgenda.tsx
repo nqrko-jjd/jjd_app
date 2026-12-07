@@ -8,7 +8,7 @@ const absKey = (iso: string) => { const d = new Date(iso); return dayKey(d); };
 export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) => k, onOpenAbsence, onOpen, onNew, onMove}: {
   days: Date[]; events: PlanningEv[]; onOpen: (event: PlanningEv) => void;
   onNew: (date: string) => void; onMove: (event: PlanningEv, date: string) => void;
-  absences?: PlanAbsence[]; absenceLabel?: (kind: string) => string; onOpenAbsence?: (a: PlanAbsence) => void;
+  absences?: PlanAbsence[]; absenceLabel?: (kind: string, part?: string) => string; onOpenAbsence?: (a: PlanAbsence) => void;
 }) {
   return <section className="agenda-week" aria-label="Agenda des affectations">
     {days.map(day => {
@@ -19,7 +19,7 @@ export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) 
         {/* congés / formations du jour : en tête de colonne, avant les chantiers */}
         {absences.filter(a => key >= absKey(a.startsOn) && key <= absKey(a.endsOn)).map(a =>
           <button key={`abs-${a.id}`} type="button" className="agenda-absence" onClick={()=>onOpenAbsence?.(a)} title={a.note ?? undefined}>
-            {absenceLabel(a.kind)} · <b>{a.person?.displayName || a.person?.firstName || ''}</b>
+            {absenceLabel(a.kind, a.part)} · <b>{a.person?.displayName || a.person?.firstName || ''}</b>
           </button>)}
         {entries.map(event => {
           const seats=event.vehicles.reduce((n,v)=>n+(v.vehicle.seats??0),0);

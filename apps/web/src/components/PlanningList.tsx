@@ -59,7 +59,7 @@ export function PlanningList({ days, events, absences, absenceLabel, busy, onOpe
   days: Date[];
   events: PlanningEv[];
   absences: PlanAbsence[];
-  absenceLabel: (kind: string) => string;
+  absenceLabel: (kind: string, part?: string) => string;
   busy: boolean;
   onOpen: (ev: PlanningEv) => void;
   onOpenAbsence: (a: PlanAbsence) => void;
@@ -118,7 +118,7 @@ export function PlanningList({ days, events, absences, absenceLabel, busy, onOpe
               <button key={a.id} type="button" className="plan-list-row absence" onClick={() => onOpenAbsence(a)}>
                 <span className="plan-list-dot" />
                 <span className="plan-list-time">{tr("Toute la journée")}</span>
-                <span className="plan-list-title"><strong>{absenceLabel(a.kind)}</strong> {personName(a.person)}</span>
+                <span className="plan-list-title"><strong>{absenceLabel(a.kind, a.part)}</strong> {personName(a.person)}</span>
                 <span className="plan-list-where" /><span className="plan-list-people" />
               </button>
             ))}

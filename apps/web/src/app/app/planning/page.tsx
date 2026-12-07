@@ -13,7 +13,7 @@ import { PageHead, StatusBadge } from '@/lib/ui';
 import { PlanningAssignmentModal } from '@/components/PlanningAssignmentModal';
 import { PlanningEventDetail } from '@/components/PlanningEventDetail';
 import { PlanningAbsenceModal } from '@/components/PlanningAbsenceModal';
-import { WORKSITE_STATUS_OPEN, WORKSITE_STATUS_LABEL, ABSENCE_KIND_LABEL, PERSON_ROLE_LABEL, WORKFORCE_CATEGORY_LABEL, workforceCategory, isFieldWorker } from '@jjd/shared';
+import { WORKSITE_STATUS_OPEN, WORKSITE_STATUS_LABEL, ABSENCE_KIND_LABEL, absenceLabel, PERSON_ROLE_LABEL, WORKFORCE_CATEGORY_LABEL, workforceCategory, isFieldWorker } from '@jjd/shared';
 import { Search, Truck, Wrench } from 'lucide-react';
 import type { PlanningEv, PlanAbsence, PlanVehicleRef } from '@/components/planningTypes';
 
@@ -287,7 +287,7 @@ export default function PlanningPage() {
     const absByPerson = new Map<string, PlanAbsence>();
     for (const a of absences) if (trackedDay >= toDateInput(new Date(a.startsOn)) && trackedDay <= toDateInput(new Date(a.endsOn))) absByPerson.set(a.personId, a);
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'fr');
-    const absLine = (a: PlanAbsence) => `${ABSENCE_KIND_LABEL[a.kind as keyof typeof ABSENCE_KIND_LABEL] ?? a.kind} · jusqu’au ${new Date(a.endsOn).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })}`;
+    const absLine = (a: PlanAbsence) => a.part && a.part !== 'full' ? absenceLabel(a.kind, a.part) : `${absenceLabel(a.kind)} · jusqu’au ${new Date(a.endsOn).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })}`;
     const field = people.filter((p) => fieldIds.has(p.id));
     const affected: InfoRow[] = field.filter((p) => evsByPerson.has(p.id)).map((p) => ({ id: p.id, name: personLabel(p), lines: evsByPerson.get(p.id)!.map(slot) })).sort(byName);
     const free: InfoRow[] = field.filter((p) => !evsByPerson.has(p.id) && !absByPerson.has(p.id)).map((p) => ({ id: p.id, name: personLabel(p), lines: [specialtyLabel(p)] })).sort(byName);
@@ -540,7 +540,7 @@ export default function PlanningPage() {
           days={listDays}
           events={events.filter((e) => eventMatchesWorksiteFilters(e) && (!search || [e.title, e.worksite.title, e.worksite.ref, ...e.assignments.map((a) => a.person.displayName || a.person.firstName)].join(' ').toLowerCase().includes(q)))}
           absences={absences}
-          absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k}
+          absenceLabel={absenceLabel}
           busy={loading}
           onOpen={setDetailEv}
           onOpenAbsence={(a) => { if (!isSales) setAbsenceModal({ existing: a }); }}
@@ -548,7 +548,7 @@ export default function PlanningPage() {
           onLoadPrev={() => { setListStart((d) => addDays(d, -14)); setListSpan((n) => n + 14); }}
         />
       ) : view === 'agenda' ? (
-        <PlanningAgenda days={weekDays} absences={absences} absenceLabel={(k) => ABSENCE_KIND_LABEL[k as keyof typeof ABSENCE_KIND_LABEL] ?? k} onOpenAbsence={(a) => { if (!isSales) setAbsenceModal({ existing: a }); }} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
+        <PlanningAgenda days={weekDays} absences={absences} absenceLabel={absenceLabel} onOpenAbsence={(a) => { if (!isSales) setAbsenceModal({ existing: a }); }} events={events.filter(e => eventMatchesWorksiteFilters(e) && (!search || [e.title,e.worksite.title,e.worksite.ref,...e.assignments.map(a=>a.person.displayName||a.person.firstName)].join(' ').toLowerCase().includes(search.toLowerCase())))} onOpen={setDetailEv} onNew={date=>openNew({date})} onMove={moveEventToDay} />
       ) : view === 'month' ? (
         <section className="plan-board plan-month-board">
           <div className="plan-month-weekdays">
@@ -594,7 +594,7 @@ export default function PlanningPage() {
                         const a = r.abs;
                         return (
                           <button key={`abs-${a.id}`} type="button" className="plan-month-chip absence" onClick={(ev) => { ev.stopPropagation(); if (!isSales) setAbsenceModal({ existing: a }); }}>
-                            {ABSENCE_KIND_LABEL[a.kind as keyof typeof ABSENCE_KIND_LABEL] ?? a.kind} {personLabel(a.person)}
+                            {absenceLabel(a.kind, a.part)} {personLabel(a.person)}
                           </button>
                         );
                       }
@@ -683,9 +683,13 @@ export default function PlanningPage() {
                       return (
                         <td key={ds} className={sameDate(ds, trackedDay) ? 'selected-day' : ''}>
                           {absentKind ? (
-                            <span className="plan-absence" onClick={() => { if (!isSales) setAbsenceModal({ existing: absentKind }); }} style={{ cursor: 'pointer' }}>
-                              {ABSENCE_KIND_LABEL[absentKind.kind as keyof typeof ABSENCE_KIND_LABEL] ?? absentKind.kind}
-                            </span>
+                            <>
+                              <span className="plan-absence" onClick={() => { if (!isSales) setAbsenceModal({ existing: absentKind }); }} style={{ cursor: 'pointer' }}>
+                                {absenceLabel(absentKind.kind, absentKind.part)}
+                              </span>
+                              {/* demi-journée : il travaille l'autre moitié, ses créneaux restent visibles */}
+                              {absentKind.part && absentKind.part !== 'full' && dayEvents.length > 0 && renderChips(ds, dayEvents)}
+                            </>
                           ) : dayEvents.length > 0 ? (
                             renderChips(ds, dayEvents)
                           ) : cat === 'gestionnaire' || cat === 'bureau' ? (

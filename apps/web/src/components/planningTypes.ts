@@ -38,6 +38,7 @@ export interface PlanAbsence {
   kind: string;
   startsOn: string;
   endsOn: string;
+  part?: string; // full | am | pm
   note: string | null;
   person: { id: string; displayName: string | null; firstName: string };
 }

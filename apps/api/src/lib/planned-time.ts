@@ -98,14 +98,15 @@ export async function plannedProposals(fromDay: string, toDay: string, opts: { m
       where: { personId: { in: personIds }, date: { gte: new Date(dayDate(fromDay).getTime() - 86400000), lt: new Date(dayDate(toDay).getTime() + 2 * 86400000) } },
       select: { personId: true, worksiteId: true, date: true, hours: true, status: true, planningEventId: true, source: true, worksite: { select: { ref: true } } },
     }),
-    prisma.absence.findMany({ where: { personId: { in: personIds }, startsOn: { lte: dayDate(toDay) }, endsOn: { gte: dayDate(fromDay) } }, select: { personId: true, startsOn: true, endsOn: true } }),
+    prisma.absence.findMany({ where: { personId: { in: personIds }, startsOn: { lte: dayDate(toDay) }, endsOn: { gte: dayDate(fromDay) } }, select: { personId: true, startsOn: true, endsOn: true, part: true } }),
   ]);
 
   const out: Proposal[] = [];
   for (const g of groups.values()) {
     const d = dayDate(g.date).getTime();
     // absent (congé, formation) ce jour-là : pas de proposition
-    if (absences.some((a) => a.personId === g.personId && a.startsOn.getTime() <= d && a.endsOn.getTime() >= d)) continue;
+    // (une demi-journée n'empêche pas la proposition : la personne travaille l'autre moitié, heures à ajuster)
+    if (absences.some((a) => a.part === 'full' && a.personId === g.personId && a.startsOn.getTime() <= d && a.endsOn.getTime() >= d)) continue;
     const mine = entries.filter((x) => x.personId === g.personId && x.date && brusselsDay(x.date) === g.date);
     // déjà traitée par une proposition précédente (validée, ou « n'a pas travaillé ») : on ne la repropose pas
     if (mine.some((x) => x.planningEventId && g.eventIds.includes(x.planningEventId))) continue;

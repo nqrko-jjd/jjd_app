@@ -5,7 +5,7 @@ import {
   CRM_STAGES, CRM_LOST_REASONS, INTERVENTION_PROBLEM_TYPES,
   CONTACT_TYPES, CLIENT_KINDS, WORKER_CONTRACT_TYPES, LEGAL_DOC_TYPES, VEHICLE_DOC_TYPES,
   BUILDING_CONTACT_ROLES, OCCUPANT_KINDS, VEHICLE_STATUSES, ADJUSTMENT_TYPES,
-  PLANNING_EVENT_STATUSES, PLANNING_EVENT_KINDS, ABSENCE_KINDS,
+  PLANNING_EVENT_STATUSES, PLANNING_EVENT_KINDS, ABSENCE_KINDS, ABSENCE_PARTS,
 } from './enums.js';
 
 const nonEmpty = z.string().trim().min(1);
@@ -253,6 +253,8 @@ export const absenceInput = z.object({
   startsOn: z.coerce.date(),
   endsOn: z.coerce.date(),
   note: z.string().trim().nullish(),
+  // demi-journée : seulement pour une absence d'un seul jour (la fin est alors ramenée au début)
+  part: z.enum(ABSENCE_PARTS).default('full'),
 });
 
 export type AbsenceInput = z.infer<typeof absenceInput>;

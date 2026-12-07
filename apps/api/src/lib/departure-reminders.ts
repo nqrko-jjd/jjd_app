@@ -140,7 +140,7 @@ export async function computeReminders(now = new Date(), opts: { ignoreSettingsF
   });
   // absences couvrant le jour
   const days = [...new Set(events.map((e) => brusselsDay(e.startAt)))];
-  const absences = await prisma.absence.findMany({ where: { personId: { in: personIds }, startsOn: { lte: new Date(`${days[days.length - 1]}T00:00:00.000Z`) }, endsOn: { gte: new Date(`${days[0]}T00:00:00.000Z`) } }, select: { personId: true, startsOn: true, endsOn: true } });
+  const absences = await prisma.absence.findMany({ where: { personId: { in: personIds }, startsOn: { lte: new Date(`${days[days.length - 1]}T00:00:00.000Z`) }, endsOn: { gte: new Date(`${days[0]}T00:00:00.000Z`) } }, select: { personId: true, startsOn: true, endsOn: true, part: true } });
 
   const out: ReminderCandidate[] = [];
   for (const e of events) {
@@ -154,7 +154,10 @@ export async function computeReminders(now = new Date(), opts: { ignoreSettingsF
       const key = `${e.id}:${pid}`;
       const person = us[0]!.person?.displayName ?? us[0]!.person?.firstName ?? pid;
       const base = { key, eventId: e.id, personId: pid, person, userIds: us.map((u) => u.id), worksiteRef: e.worksite.ref, startAt: e.startAt, alreadySent: !!sent[key] };
-      const absent = absences.some((a) => a.personId === pid && a.startsOn.toISOString().slice(0, 10) <= day && a.endsOn.toISOString().slice(0, 10) >= day);
+      const startH = Number(new Intl.DateTimeFormat('fr-BE', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Brussels' }).format(e.startAt));
+      // demi-journée : absent seulement si le créneau commence dans la moitié de journée concernée
+      const absent = absences.some((a) => a.personId === pid && a.startsOn.toISOString().slice(0, 10) <= day && a.endsOn.toISOString().slice(0, 10) >= day
+        && (a.part === 'full' || (a.part === 'am' ? startH < 12 : startH >= 12)));
 
       // point de départ : véhicule (position récente), sinon chantier précédent du même jour
       const prev = prevEvents

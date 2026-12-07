@@ -539,6 +539,18 @@ export const ABSENCE_KIND_LABEL: Record<AbsenceKind, string> = {
   other: 'Autre',
 };
 
+/** Partie de journée d'une absence d'un seul jour : journée entière, matin ou après-midi. */
+export const ABSENCE_PARTS = ['full', 'am', 'pm'] as const;
+export type AbsencePart = (typeof ABSENCE_PARTS)[number];
+export const ABSENCE_PART_LABEL: Record<AbsencePart, string> = { full: 'Journée', am: 'Matin', pm: 'Après-midi' };
+/** Demi-journée : midi (heure belge) sépare le matin de l'après-midi. */
+export const ABSENCE_NOON_MINUTES = 12 * 60;
+/** « Congé », « Congé (après-midi) »… */
+export function absenceLabel(kind: string, part?: string | null): string {
+  const k = ABSENCE_KIND_LABEL[kind as AbsenceKind] ?? kind;
+  return part === 'am' ? `${k} (matin)` : part === 'pm' ? `${k} (après-midi)` : k;
+}
+
 /* --------------------------------------------------------- Compta / TVA */
 
 export const CATEGORY_KINDS = ['revenue', 'expense', 'salary', 'vat', 'tax', 'credit_note', 'internal'] as const;

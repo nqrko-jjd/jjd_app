@@ -121,6 +121,7 @@ export function FieldHome({ embedded = false }: { embedded?: boolean }) {
 
   // Le magasinier accède aux messages et à son compte, sans écran de pointage.
   if (user?.role === 'storekeeper') return <Redirect href="/magasin" />;
+  if (user?.role === 'sales') return <Redirect href="/affaires" />; // commercial : version bureau, ses affaires d'abord
 
   // Bureau pur (sans fiche terrain) -> tableau de bord
   if (!embedded && user && ['admin', 'office'].includes(user.role) && user.role !== 'foreman') {

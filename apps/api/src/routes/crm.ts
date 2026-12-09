@@ -1,10 +1,18 @@
 import { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { normalizeName } from '@jjd/shared';
+import { storeImage } from '../lib/media.js';
 import { crmOpportunityInput, crmActivityInput, crmArchiveInput, CRM_OPEN_STAGES } from '@jjd/shared';
 import { prisma, nextWorksiteRef } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
 
 export const crmRouter = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+/** Client saisi au vol (appli du commercial, sur le terrain) : nom + téléphone / e-mail, la fiche contact est créée. */
+const newContactInput = z.object({ name: z.string().trim().min(2).max(160), phone: z.string().trim().max(40).nullish(), email: z.string().trim().email().max(160).or(z.literal('')).nullish() }).nullish();
 
 const cardInclude = {
   contact: { select: { id: true, name: true, phone: true, email: true, kind: true } },
@@ -84,6 +92,12 @@ crmRouter.post(
     // les photos d'une demande se déposent uniquement via le parcours portail
     // (POST /api/portal/requests) — jamais recréées/écrasées depuis cette route bureau
     const { photos: _photos, ...data } = crmOpportunityInput.parse(req.body);
+    const nc = newContactInput.parse(req.body?.newContact);
+    if (!data.contactId && nc) {
+      const kind = data.clientType === 'syndic' ? 'syndic' : data.clientType && !['particulier', 'conseil_copro'].includes(data.clientType) ? 'company' : 'individual';
+      const c = await prisma.contact.create({ data: { name: nc.name, normalizedName: normalizeName(nc.name), type: 'client', kind, phone: nc.phone || null, email: nc.email || null, source: 'manual' } });
+      data.contactId = c.id;
+    }
     const opp = await prisma.crmOpportunity.create({
       data: { ...data, ownerId: req.user!.id },
     });
@@ -138,6 +152,22 @@ crmRouter.delete(
     const last = await prisma.crmActivity.findFirst({ where: { opportunityId: req.params.id }, orderBy: { at: 'desc' }, select: { at: true } });
     await prisma.crmOpportunity.update({ where: { id: req.params.id }, data: { lastActivityAt: last?.at ?? null } });
     res.json({ ok: true });
+  }),
+);
+
+/** Photo prise en visite (appli du commercial) : rejoint les photos de l'affaire. */
+crmRouter.post(
+  '/:id/photos',
+  requireAuth(...STAFF, SALES),
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(422, 'Aucun fichier');
+    const opp = await prisma.crmOpportunity.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!opp) throw new HttpError(404, 'Affaire introuvable');
+    const img = await storeImage(req.file.buffer);
+    const photo = await prisma.opportunityPhoto.create({ data: { opportunityId: opp.id, url: img.url, thumbUrl: img.thumbUrl ?? null } });
+    await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { updatedAt: new Date() } });
+    res.status(201).json({ photo });
   }),
 );
 

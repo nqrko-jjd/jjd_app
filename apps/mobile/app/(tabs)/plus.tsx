@@ -9,11 +9,12 @@ import { tr } from '@/lib/i18n';
 
 type LinkItem={href:string;label:string;description:string;ic:keyof typeof Feather.glyphMap;roles?:string[]};
 const OFFICE=['admin','office'];
+const SALES_OK=['admin','office','sales']; // le commercial : clients, immeubles, affaires, devis
 const TEAM=['admin','office','foreman'];
 const STOCK=['admin','office','foreman','storekeeper'];
 const GROUPS:{title:string;links:LinkItem[]}[]=[
  {title:tr('Mon quotidien'),links:[
-  {href:'/planning',label:tr('Planning'),description:'Mes journées et affectations',ic:'calendar',roles:['worker','foreman','admin','office']},
+  {href:'/planning',label:tr('Planning'),description:'Mes journées et affectations',ic:'calendar',roles:['worker','foreman','admin','office','sales']},
   {href:'/valider',label:tr('À valider'),description:'Rapports et pointages de l’équipe',ic:'check-square',roles:TEAM},
   {href:'/heures',label:tr('Mes heures'),description:'Mes pointages sur chantier',ic:'clock',roles:['worker','foreman','admin','office']},
   {href:'/compte',label:tr('Mon compte'),description:'Profil, langue et préférences',ic:'user'},
@@ -24,8 +25,8 @@ const GROUPS:{title:string;links:LinkItem[]}[]=[
   {href:'/articles',label:tr('Articles'),description:'Le stock du magasin et les alertes',ic:'search',roles:[...STOCK,'worker']},
  ]},
  {title:tr('Chantiers & ressources'),links:[
-  {href:'/immeubles',label:tr('Immeubles & projets'),description:'Les dossiers regroupés par bâtiment',ic:'home',roles:TEAM},
-  {href:'/contacts',label:'Contacts',description:'Clients et interlocuteurs',ic:'book-open',roles:TEAM},
+  {href:'/immeubles',label:tr('Immeubles & projets'),description:'Les dossiers regroupés par bâtiment',ic:'home',roles:[...TEAM,'sales']},
+  {href:'/contacts',label:'Contacts',description:'Clients et interlocuteurs',ic:'book-open',roles:[...TEAM,'sales']},
   {href:'/equipe',label:tr('Équipe'),description:'Les personnes et leurs coordonnées',ic:'users',roles:TEAM},
   {href:'/flotte',label:tr('Flotte'),description:'Véhicules et entretiens',ic:'truck',roles:TEAM},
   {href:'/suivi-gps',label:tr('Suivi GPS'),description:'Où sont les véhicules en ce moment',ic:'map-pin',roles:TEAM},
@@ -33,8 +34,8 @@ const GROUPS:{title:string;links:LinkItem[]}[]=[
  {title:tr('Gestion'),links:[
   {href:'/moderation',label:'Signalements',description:'Messages à examiner',ic:'flag',roles:['admin']},
   {href:'/boite-ia',label:tr('Boîte IA'),description:'Les mails qui demandent une action',ic:'inbox',roles:OFFICE},
-  {href:'/pipeline',label:tr('Opportunités'),description:'Les demandes à suivre',ic:'trending-up',roles:OFFICE},
-  {href:'/documents',label:tr('Devis & factures'),description:'Documents et paiements',ic:'file-text',roles:OFFICE},
+  {href:'/pipeline',label:tr('Pipeline'),description:'Les affaires en cours, du lead à la signature',ic:'trending-up',roles:OFFICE},
+  {href:'/documents',label:tr('Devis & factures'),description:'Documents et paiements',ic:'file-text',roles:SALES_OK},
   {href:'/depense/nouvelle',label:tr('Nouvelle dépense'),description:'Photographier un ticket ou saisir une dépense',ic:'camera',roles:TEAM},
   {href:'/commandes',label:tr('Commandes fournisseurs'),description:'Commandes à réceptionner et brouillons',ic:'shopping-cart',roles:['admin','office','storekeeper']},
   {href:'/cartes',label:tr('Cartes & comptes'),description:'Paiements par carte et comptes à justifier',ic:'credit-card',roles:OFFICE},

@@ -57,6 +57,8 @@ function Guard() {
         headerBackTitle: tr('Retour'),
       }}
     >
+      {/* écran d'aiguillage au lancement : sans en-tête (sinon « index » s'affiche en titre, notamment sur iPad) */}
+      <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
       <Stack.Screen name="portail-login" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

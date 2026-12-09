@@ -36,6 +36,7 @@ export default function TabsLayout() {
   const worker = role === 'worker';
   const foreman = role === 'foreman';
   const office = role === 'admin' || role === 'office';
+  const sales = role === 'sales'; // commercial : version bureau (affaires, chantiers, planning), pas le pointage terrain
   const staff = foreman || office;
   const store = role === 'storekeeper';
 
@@ -49,10 +50,11 @@ export default function TabsLayout() {
     }
   }, []);
   useEffect(() => {
+    if (sales) return; // la messagerie interne n'est pas ouverte au commercial
     loadUnread();
     const t = setInterval(loadUnread, 20000);
     return () => clearInterval(t);
-  }, [loadUnread]);
+  }, [loadUnread, sales]);
 
   const hide = { href: null as null } as const;
   const tab = (title: string, ic: FeatherName, badge?: number) => ({
@@ -98,13 +100,14 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={worker || foreman ? {...tab('Aujourd’hui', 'grid'),headerShown:false} : hide} />
       <Tabs.Screen name="heures" options={worker ? tab('Mes heures', 'clock') : { ...hide, title: tr('Mes heures') }} />
       <Tabs.Screen name="dashboard" options={office ? {...tab('Accueil', 'grid'),headerShown:false} : hide} />
-      <Tabs.Screen name="chantiers" options={staff || worker ? {...tab('Chantiers', 'home'),headerShown:false} : hide} />
-      <Tabs.Screen name="planning" options={staff ? {...tab('Planning', 'calendar'),headerShown:false} : hide} />
+      <Tabs.Screen name="affaires" options={sales ? { ...tab('Affaires', 'trending-up'), headerShown: false } : hide} />
+      <Tabs.Screen name="chantiers" options={staff || worker || sales ? {...tab('Chantiers', 'home'),headerShown:false} : hide} />
+      <Tabs.Screen name="planning" options={staff || sales ? {...tab('Planning', 'calendar'),headerShown:false} : hide} />
       <Tabs.Screen name="magasin" options={store ? { ...tab('Magasin', 'package'), headerShown: false } : hide} />
       <Tabs.Screen name="preparations" options={store ? { ...tab('Préparations', 'clipboard'), headerShown: false } : hide} />
       <Tabs.Screen name="scan" options={store ? { ...tab('Scanner', 'maximize'), headerShown: false } : { ...hide, headerShown: false }} />
       <Tabs.Screen name="valider" options={{ ...hide, title: tr('À valider') }} />
-      <Tabs.Screen name="messages" options={{...tab('Messages', 'message-circle', unread),headerShown:false}} />
+      <Tabs.Screen name="messages" options={sales ? { ...hide, headerShown: false } : {...tab('Messages', 'message-circle', unread),headerShown:false}} />
       <Tabs.Screen name="plus" options={{...tab('Plus', 'more-horizontal'),headerShown:false}} />
       <Tabs.Screen name="compte" options={{ ...hide, title: tr('Mon compte') }} />
     </Tabs>

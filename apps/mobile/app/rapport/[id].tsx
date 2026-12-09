@@ -108,7 +108,8 @@ export default function Rapport() {
   if (mode === 'sign') {
     return (
       <View style={{ flex: 1, backgroundColor: '#fff' }}>
-        <Stack.Screen options={{ title: tr('Signature du client') }} />
+        {/* pas de « glisser pour revenir » pendant la signature : un trait de gauche à droite renvoyait à l'écran précédent (iPad) */}
+        <Stack.Screen options={{ title: tr('Signature du client'), gestureEnabled: false, fullScreenGestureEnabled: false }} />
         <View style={{ padding: 14, gap: 8 }}>
           <Label>Nom de la personne qui signe</Label>
           <TextInput

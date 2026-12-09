@@ -46,6 +46,8 @@ export function SignaturePad({ onDone, onEmpty }: { onDone: (dataUrl: string) =>
 
   function start(e: React.PointerEvent<HTMLCanvasElement>) {
     e.preventDefault();
+    // le doigt reste « attaché » au cadre même s'il en sort : pas de trait coupé, pas de geste du navigateur
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ }
     drawing.current = true;
     const c = ctx();
     if (!c) return;
@@ -68,6 +70,19 @@ export function SignaturePad({ onDone, onEmpty }: { onDone: (dataUrl: string) =>
     drawing.current = false;
   }
 
+  // iPad / Safari : un trait parti du bord gauche déclenchait « page précédente », et le défilement suivait le doigt.
+  // Les gestes tactiles sont bloqués sur le cadre (écouteurs non passifs) et le rebond de page est coupé pendant la signature.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const stop = (ev: TouchEvent) => { if (ev.cancelable) ev.preventDefault(); };
+    canvas.addEventListener('touchstart', stop, { passive: false });
+    canvas.addEventListener('touchmove', stop, { passive: false });
+    const html = document.documentElement; const prev = html.style.overscrollBehavior;
+    html.style.overscrollBehavior = 'none';
+    return () => { canvas.removeEventListener('touchstart', stop); canvas.removeEventListener('touchmove', stop); html.style.overscrollBehavior = prev; };
+  }, []);
+
   function clear() {
     const canvas = canvasRef.current;
     const c = ctx();
@@ -86,11 +101,11 @@ export function SignaturePad({ onDone, onEmpty }: { onDone: (dataUrl: string) =>
     <div>
       <canvas
         ref={canvasRef}
-        style={{ width: '100%', height: 220, touchAction: 'none', background: '#fff', border: '1px solid var(--line)', borderRadius: 10, cursor: 'crosshair' }}
+        style={{ width: '100%', height: 260, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', background: '#fff', border: '1px solid var(--line)', borderRadius: 10, cursor: 'crosshair' }}
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}
-        onPointerLeave={end}
+        onPointerCancel={end}
       />
       <div className="row" style={{ marginTop: '0.7rem', justifyContent: 'space-between' }}>
         <button type="button" className="btn" onClick={clear}>Effacer</button>

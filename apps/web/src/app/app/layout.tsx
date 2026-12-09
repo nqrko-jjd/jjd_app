@@ -18,12 +18,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const allowed = user?.role === 'storekeeper' ? STOREKEEPER_PREFIXES : user?.role === 'sales' ? SALES_PREFIXES : null;
   const blocked = !!allowed && !allowed.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
+  // session client restée ouverte sur l'app du bureau (avant ce correctif) : direction le portail client
+  const isClient = user?.role === 'client';
+  useEffect(() => {
+    if (isClient) { try { localStorage.removeItem('jjd_token'); } catch { /* */ } window.location.href = '/portail/connexion'; }
+  }, [isClient]);
   useEffect(() => {
     if (blocked) router.replace(user?.role === 'sales' ? '/app/crm' : '/app/stock/preparations');
   }, [blocked, router, user?.role]);
 
   if (loading) return <div className="empty">Chargement…</div>;
-  if (!user || blocked) return <div className="empty">Redirection…</div>;
+  if (!user || blocked || isClient) return <div className="empty">Redirection…</div>;
 
   return <AppLanguage><Shell>{children}</Shell></AppLanguage>;
 }

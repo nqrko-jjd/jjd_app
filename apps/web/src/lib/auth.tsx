@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { api, setToken } from './api';
+import { portalApi, setPortalToken } from './portal';
 
 export interface SessionUser {
   id: string;
@@ -52,6 +53,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       body: { email, password },
     });
+    // compte client (syndic, particulier, promoteur…) connecté par l'écran du bureau : on l'envoie dans SON espace,
+    // le portail client, avec les mêmes identifiants — l'app du bureau ne lui montrerait que des « Accès refusé »
+    if (r.user.role === 'client') {
+      setToken(null);
+      const p = await portalApi<{ token: string }>('/login', { method: 'POST', body: { email, password } });
+      setPortalToken(p.token);
+      window.location.href = '/portail/accueil';
+      return;
+    }
     setToken(r.token);
     setUser(r.user);
     setPerson(r.person);

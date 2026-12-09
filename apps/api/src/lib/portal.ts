@@ -58,8 +58,9 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
   const h = req.headers.authorization;
   if (!h?.startsWith('Bearer ')) return next();
   try {
+    // jeton du portail, ou jeton de connexion classique d'un compte CLIENT (appli mobile : un client connecté par
+    // l'écran de l'équipe y bascule sur ses écrans client) — le rôle « client » est vérifié juste dessous
     const p = jwt.verify(h.slice(7), env.jwtSecret) as { sub: string; portal?: boolean };
-    if (!p.portal) return next();
     const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true, portalBuildings: { select: { buildingId: true } } } });
     if (u && u.active && u.role === 'client' && !demoPortalBlocked(u.email)) {
       // le rôle d'équipe n'a de sens que pour un compte syndic / promoteur

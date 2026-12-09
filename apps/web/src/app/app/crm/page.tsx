@@ -73,6 +73,9 @@ function CrmInner() {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [view, setView] = useState<'board' | 'closed'>('board');
+  // glisser-déposer d'une carte vers une autre colonne (souris) ; la liste « Étape » reste pour le tactile et le clavier
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overCol, setOverCol] = useState<string | null>(null);
 
   async function move(id: string, stage: string) {
     if (moving) return;
@@ -177,7 +180,10 @@ function CrmInner() {
               {columns.map((col) => {
                 const total = col.items.reduce((s, o) => s + (o.estimatedValue ?? 0), 0);
                 return (
-                  <div key={col.stage} className="kanban-col">
+                  <div key={col.stage} className={`kanban-col${overCol === col.stage && dragId ? ' drop-on' : ''}`}
+                    onDragOver={(e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (overCol !== col.stage) setOverCol(col.stage); }}
+                    onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverCol(null); }}
+                    onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain') || dragId; setOverCol(null); setDragId(null); const card = columns.flatMap((c) => c.items).find((x) => x.id === id); if (id && card && card.stage !== col.stage) void move(id, col.stage); }}>
                     <h3>{stageLabel(col.stage)}<span>{col.items.length}</span></h3>
                     {total > 0 && <div className="total"><Money value={total} /></div>}
                     {col.items.length === 0 && <p className="muted" style={{ fontSize: '0.8rem' }}>Aucune affaire</p>}
@@ -185,7 +191,10 @@ function CrmInner() {
                       const st = dueState(o.nextActionOn);
                       const last = o.activities?.[0];
                       return (
-                        <div key={o.id} className="kanban-card" aria-busy={moving === o.id}>
+                        <div key={o.id} className={`kanban-card${dragId === o.id ? ' dragging' : ''}`} aria-busy={moving === o.id}
+                          draggable={moving === null}
+                          onDragStart={(e) => { e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; setDragId(o.id); }}
+                          onDragEnd={() => { setDragId(null); setOverCol(null); }}>
                           <div className="crm-card-top">
                             <span className="eyebrow-mini">{o.contact?.name ?? o.acp?.name ?? 'Client à préciser'}</span>
                             {o.clientType && <span className="chip">{CRM_CLIENT_TYPE_LABEL[o.clientType]}</span>}

@@ -2891,3 +2891,6 @@ strong.crit { color:var(--crit); }
 .crm-close .crm-confirm.danger { background: color-mix(in srgb, var(--crit) 8%, var(--surface)); }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: var(--surface-2); }
+.crm-board .kanban-card[draggable="true"] { cursor: grab; }
+.crm-board .kanban-card.dragging { opacity: 0.45; cursor: grabbing; }
+.crm-board .kanban-col.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }

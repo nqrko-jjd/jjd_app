@@ -54,7 +54,9 @@ interface Entry { idx: number; value: number; kind: 'pos' | 'neg' | 'pct' }
  * « 1 139,68 » est-il « quantité 1, prix 139,68 » ou « 1 139,68 € » (milliers) ? On essaie d'abord avec milliers regroupés, puis sans :
  * l'arithmétique (quantité × prix = total) tranche, et une lecture qui ne se recoupe pas est écartée.
  */
-export function parseLine(raw: string): ParsedLine | null {
+export function parseLine(input: string): ParsedLine | null {
+  // tous les tirets « exotiques » des PDF (trait d'union U+2010, tiret insécable, trait d'union conditionnel…) deviennent un « - »
+  const raw = input.replace(/[\u00AD\u2010-\u2015\u2212\uFE63\uFF0D]/g, '-');
   const direct = parseWith(raw, true) ?? parseWith(raw, false);
   if (direct) return direct;
   // ligne en négatif (« PALETTE EURO P -2 25,00 -50,00 ») : reprise / retour, lue en valeurs absolues puis remise en négatif.

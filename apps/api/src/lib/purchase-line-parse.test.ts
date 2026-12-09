@@ -66,3 +66,10 @@ test('facture Djoser : palettes rendues déduites (ligne négative)', () => {
   const a = parseLine('119730 PALETTE EURO 400                             -2.   PC                  15.00               15.00      -30.00')!;
   assert.equal(a.code, '119730'); assert.equal(a.label, 'PALETTE EURO 400'); assert.equal(a.qty, -2); assert.equal(a.totalHt, -30);
 });
+
+test('signe moins encodé en trait d\'union Unicode (police du PDF)', () => {
+  for (const dash of ['‐', '­', '−', '‑']) {
+    const a = parseLine(`119728 PALETTE BLOCS 500 ${dash}1. PC 18.00 18.00 ${dash}18.00`)!;
+    assert.equal(a.qty, -1); assert.equal(a.totalHt, -18);
+  }
+});

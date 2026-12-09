@@ -173,15 +173,15 @@ export async function articleOccurrences(key: string, f: ArticleFilters) {
 }
 
 /**
- * Factures lues avant le 22/11/2026 (mise en ligne de 87853a9 vers 20h10 UTC) : leurs lignes en négatif (« PALETTE EURO 400 -2. PC 15.00 15.00 -30.00 » : palettes rendues
+ * PDF lus avant le 09/12/2026 : leurs lignes en négatif écrites avec le signe « − » (U+2212, police Djoser notamment) ou lues avant le 22/11 (« PALETTE EURO 400 -2. PC 15.00 15.00 -30.00 » : palettes rendues
  * déduites sur une facture, Djoser notamment) n'étaient pas lues. Relecture unique, en tâche de fond, des PDF qui avaient du texte.
  */
-const REREAD_KEY = 'purchaseLinesRereadNegatives2';
+const REREAD_KEY = 'purchaseLinesRereadNegatives3';
 export async function rereadOldInvoiceLines(): Promise<void> {
   if (await prisma.setting.findUnique({ where: { key: REREAD_KEY } })) return;
   if (!(await pdftotextAvailable())) return;
   const entries = await prisma.ledgerEntry.findMany({
-    where: { ...toScan, direction: { in: DIRECTIONS }, linesScanStatus: { in: ['lines', 'none'] }, linesScannedAt: { lt: new Date('2026-11-22T20:30:00Z') } },
+    where: { ...toScan, linesScanStatus: { in: ['lines', 'none'] }, linesScannedAt: { lt: new Date('2026-12-09T18:00:00Z') } },
     select: { id: true, contactId: true, pdfPath: true, direction: true },
   });
   let found = 0;

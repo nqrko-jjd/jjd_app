@@ -498,6 +498,41 @@ async function main() {
 
   await addDemoPhotos(prisma, photoSites, { id: adminId, name: people[0]!.name }, [...acps.map((a) => a.id), promoter.id]);
 
+  // ----------------------------------------------------- chantier d'immeuble à plusieurs étages (parcours syndic)
+  // Les Tilleuls : lots par étage, un rapport et un PV de réception par logement, photos du fil classées par étage.
+  // Sophie Martin (compte resident@) occupe le 3B : elle ne voit que son étage et le dossier général.
+  try {
+    const tilleuls = acps[0]!;
+    const site = (await prisma.worksite.findFirst({ where: { acpId: tilleuls.id, status: 'in_progress' } }))
+      ?? (await prisma.worksite.findFirst({ where: { acpId: tilleuls.id }, orderBy: { createdAt: 'desc' } }));
+    if (site) {
+      const lots = [
+        { label: 'App 1A', floor: '1er étage', occupantName: 'M. et Mme Vandenberghe', contactId: null as string | null },
+        { label: 'App 2A', floor: '2e étage', occupantName: 'Mme Lefèvre', contactId: null },
+        { label: 'App 3B', floor: '3e étage', occupantName: null, contactId: sophie.id },
+        { label: 'App 4A', floor: '4e étage', occupantName: null, contactId: null }, // occupant à relever sur place
+      ];
+      const units = [];
+      for (const [i, l] of lots.entries()) units.push(await prisma.buildingUnit.create({ data: { acpId: tilleuls.id, label: l.label, floor: l.floor, occupantName: l.occupantName, contactId: l.contactId, position: i } }));
+      const disp = (i: number) => `${lots[i]!.floor} · ${lots[i]!.label}${i === 2 ? ' – Sophie Martin' : lots[i]!.occupantName ? ` – ${lots[i]!.occupantName}` : ''}`;
+      const signer = (i: number) => (i === 2 ? 'Sophie Martin' : lots[i]!.occupantName ?? 'Occupant');
+      // rapports d'intervention : 1er, 2e, 3e signés ; 4e en cours (brouillon)
+      for (const i of [0, 1, 2]) {
+        await prisma.worksiteReport.create({ data: { worksiteId: site.id, unitId: units[i]!.id, unitLabel: disp(i), authorName: people[0]!.name, date: d(-12 + i * 2), workDone: 'Ouverture de la gaine technique, remplacement de la descente d’eau en fonte par du PVC, raccords et essai d’étanchéité. Refermeture et enduit.', notes: 'Logement protégé (bâches au sol), nettoyé en fin d’intervention.', status: 'signed', clientName: signer(i), signedAt: d(-12 + i * 2, 16) } });
+      }
+      await prisma.worksiteReport.create({ data: { worksiteId: site.id, unitId: units[3]!.id, unitLabel: disp(3), authorName: people[0]!.name, date: d(-1), workDone: 'Ouverture de la gaine technique, dépose de la descente en fonte.', status: 'draft' } });
+      // PV de réception : 2e avec une réserve à lever, 3e avec une réserve levée
+      await prisma.worksiteReport.create({ data: { worksiteId: site.id, unitId: units[1]!.id, unitLabel: disp(1), kind: 'reception', receptionResult: 'with_reserves', authorName: people[0]!.name, date: d(-6), workDone: 'Remplacement de la colonne d’évacuation au droit du logement.', status: 'signed', clientName: signer(1), signedAt: d(-6, 17),
+        reserves: { create: [{ position: 0, description: 'Retouche de peinture sur le caisson de la gaine (salle de bain)' }] } } });
+      await prisma.worksiteReport.create({ data: { worksiteId: site.id, unitId: units[2]!.id, unitLabel: disp(2), kind: 'reception', receptionResult: 'with_reserves', authorName: people[0]!.name, date: d(-5), workDone: 'Remplacement de la colonne d’évacuation au droit du logement.', status: 'signed', clientName: signer(2), signedAt: d(-5, 17),
+        reserves: { create: [{ position: 0, description: 'Joint silicone de la baignoire à refaire', liftedAt: d(-2, 11), liftedNote: 'Joint refait, contrôlé avec l’occupante.' }] } } });
+      // photos du fil du chantier : réparties par étage (un quart reste dans « Général »)
+      const media = await prisma.message.findMany({ where: { thread: { worksiteId: site.id }, kind: { in: ['photo', 'video'] } }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+      for (const [k, m] of media.entries()) { const u = k % 5; if (u < 4) await prisma.message.update({ where: { id: m.id }, data: { unitId: units[u]!.id, sharedWithClient: true } }); }
+      console.log('Chantier par étage :', site.ref, `${units.length} lots, ${media.length} photos classées`);
+    }
+  } catch (e) { console.error('Chantier par étage non créé (la démo reste utilisable) :', e); }
+
   await prisma.setting.create({ data: { key: MARK, value: { version: 1, createdAt: new Date().toISOString(), worksites: plans.length } } });
   // traductions anglaises de l'interface déjà en cache : la démo s'affiche en anglais d'emblée, sans attendre DeepL
   const en = JSON.parse(readFileSync(new URL('./demo-ui-en.json', import.meta.url), 'utf8')) as Record<string, string>;

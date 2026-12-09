@@ -1,7 +1,7 @@
 'use client';
 import { tr } from '@/lib/ui-language';
 import { SkeletonRows, EmptyState, ErrorState } from '@/components/States';
-import { use, useState } from 'react';
+import { Fragment, use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApi } from '@/lib/use-api';
@@ -91,23 +91,51 @@ function ClientDocsTable({ docs, open, name }: { docs: ClientDoc[]; open?: boole
 
 interface PalletsData {
   net: number; valueHt: number;
-  byType: { type: string; out: number; back: number; net: number; unitPriceHt: number; valueHt: number }[];
-  moves: { entryId: string; date: string | null; docNumber: string | null; credit: boolean; label: string; type: string; qty: number; unitPriceHt: number; totalHt: number }[];
+  byType: { type: string; out: number; back: number; lost?: number; net: number; unitPriceHt: number; valueHt: number }[];
+  moves: { entryId: string; date: string | null; docNumber: string | null; credit: boolean; label: string; type: string; qty: number; unitPriceHt: number; totalHt: number; lostId?: string }[];
 }
 
 /** Palettes consignées chez ce fournisseur : chaque palette facturée est « à rendre », une note de crédit la remet à zéro. */
-function SupplierPallets({ data }: { data: PalletsData }) {
+function SupplierPallets({ data: initial, contactId }: { data: PalletsData; contactId: string }) {
+  const [data, setData] = useState(initial);
+  useEffect(() => setData(initial), [initial]);
+  const [lose, setLose] = useState<{ type: string; qty: string; note: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function run(fn: () => Promise<PalletsData>) {
+    setBusy(true); setErr(null);
+    try { setData(await fn()); setLose(null); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  const declare = () => lose && run(() => api<PalletsData>(`/api/contacts/${contactId}/pallets/lost`, { method: 'POST', body: { type: lose.type, qty: Number(lose.qty), note: lose.note.trim() || null } }));
+  const undo = (lossId: string) => run(() => api<PalletsData>(`/api/contacts/${contactId}/pallets/lost/${lossId}`, { method: 'DELETE' }));
   return (
     <div className="grid" style={{ gap: '1rem', marginBottom: '1.4rem' }}>
       <div className="kpis">
         <Kpi ic={Layers} label="Palettes à rendre" value={data.net} warn={data.net > 0} sub={data.net > 0 ? 'facturées, pas encore reprises' : data.net < 0 ? 'plus rendues que facturées : à vérifier' : 'tout est rendu'} />
         <Kpi ic={Wallet} label="Caution à récupérer" value={<Money value={Math.max(0, data.valueHt)} />} sub="HTVA, au prix facturé" />
       </div>
-      <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Type</th><th>Facturées</th><th>Rendues</th><th>À rendre</th><th>Caution</th></tr></thead><tbody>
-        {data.byType.map((b) => <tr key={b.type}><td><strong>{b.type}</strong> <span className="muted">· <Money value={b.unitPriceHt} /> pièce</span></td><td className="tnum">{b.out}</td><td className="tnum">{b.back}</td><td className="tnum">{b.net > 0 ? <span className="badge warn">{b.net}</span> : b.net}</td><td className="tnum"><Money value={b.valueHt} /></td></tr>)}
+      {err && <div className="badge warn" style={{ padding: '0.4rem 0.7rem' }}>{err}</div>}
+      <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Type de palette</th><th>Facturées</th><th>Rendues</th><th>Perdues</th><th>À rendre</th><th>Caution</th><th></th></tr></thead><tbody>
+        {data.byType.map((b) => <Fragment key={b.type}>
+          <tr><td><strong>{b.type === 'Palette' ? 'Palette' : `Palette ${b.type.toLowerCase()}`}</strong> <span className="muted">· <Money value={b.unitPriceHt} /> pièce</span></td><td className="tnum">{b.out}</td><td className="tnum">{b.back}</td><td className="tnum">{b.lost || '—'}</td><td className="tnum">{b.net > 0 ? <span className="badge warn">{b.net}</span> : b.net}</td><td className="tnum"><Money value={b.valueHt} /></td>
+            <td style={{ textAlign: 'right' }}>{b.net > 0 && lose?.type !== b.type && <button type="button" className="btn ghost" style={{ padding: '0.2rem 0.6rem', fontSize: '0.78rem' }} onClick={() => setLose({ type: b.type, qty: '1', note: '' })}>Perdue…</button>}</td></tr>
+          {lose?.type === b.type && <tr><td colSpan={7}>
+            <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>Combien de palettes perdues ?</span>
+              <input className="input" type="number" min={1} max={b.net} value={lose.qty} onChange={(e) => setLose({ ...lose, qty: e.target.value })} style={{ width: 80 }} />
+              <input className="input" placeholder="Note (facultative) : cassée, non reprise…" value={lose.note} onChange={(e) => setLose({ ...lose, note: e.target.value })} style={{ flex: '1 1 220px' }} />
+              <button type="button" className="btn primary" disabled={busy || !(Number(lose.qty) >= 1 && Number(lose.qty) <= b.net)} onClick={declare}>Déclarer perdue{Number(lose.qty) > 1 ? 's' : ''}</button>
+              <button type="button" className="btn ghost" onClick={() => setLose(null)}>Annuler</button>
+            </div>
+            <span className="muted" style={{ fontSize: '0.8rem' }}>Elle{Number(lose.qty) > 1 ? 's sortent' : ' sort'} du compte « à rendre » ; la caution ({new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' }).format((Number(lose.qty) || 0) * b.unitPriceHt)} HTVA) est considérée comme perdue.</span>
+          </td></tr>}
+        </Fragment>)}
       </tbody></table></div>
       <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Date</th><th>Document</th><th>Ligne</th><th>Palettes</th><th>Montant HTVA</th></tr></thead><tbody>
-        {data.moves.map((m, i) => <tr key={`${m.entryId}-${i}`}><td>{formatDateBE(m.date)}</td><td><Link href={`/app/achats?q=${encodeURIComponent(m.docNumber ?? '')}`}>{m.credit ? 'Note de crédit' : 'Facture'} {m.docNumber ?? ''}</Link></td><td className="muted">{m.label}</td><td className="tnum">{m.qty > 0 ? `+${m.qty}` : m.qty}</td><td className="tnum"><Money value={m.totalHt} /></td></tr>)}
+        {data.moves.map((m, i) => <tr key={`${m.entryId}-${i}`}><td>{formatDateBE(m.date)}</td>
+          <td>{m.lostId ? <span className="badge warn">Déclarée perdue</span> : <Link href={`/app/achats?q=${encodeURIComponent(m.docNumber ?? '')}`}>{m.credit ? 'Note de crédit' : 'Facture'} {m.docNumber ?? ''}</Link>}</td>
+          <td className="muted">{m.lostId ? `Palette ${m.type.toLowerCase()} · ${m.label}` : m.label}{m.lostId && <> <button type="button" className="btn ghost" style={{ padding: '0.1rem 0.5rem', fontSize: '0.75rem', marginLeft: '0.4rem' }} disabled={busy} onClick={() => undo(m.lostId!)}>Annuler</button></>}</td>
+          <td className="tnum">{m.qty > 0 ? `+${m.qty}` : m.qty}</td><td className="tnum"><Money value={m.totalHt} /></td></tr>)}
       </tbody></table></div>
     </div>
   );
@@ -469,7 +497,7 @@ export default function ContactDetail({ params }: { params: Promise<{ id: string
             </div>
             {tab === 'client-open' && <ClientDocsTable docs={openDocs} open name={c.name} />}
             {tab === 'client-hist' && <ClientDocsTable docs={docs} name={c.name} />}
-            {tab === 'pallets' && pallets && <SupplierPallets data={pallets} />}
+            {tab === 'pallets' && pallets && <SupplierPallets data={pallets} contactId={id} />}
             {tab === 'supplier-open' && <SupplierOpenTable rows={supOpen} name={c.name} credits={c.supplierAccount?.credits ?? 0} advances={c.supplierAccount?.unallocatedTotal ?? 0} />}
           </>
         );

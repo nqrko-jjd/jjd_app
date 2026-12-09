@@ -2016,6 +2016,20 @@ model CreditApplication {
 
 /// Ligne d'article lue dans le PDF d'une facture ou d'un bordereau d'achat. Une ligne n'est enregistrée que si quantité × prix (remise comprise)
 /// retombe sur son total : aucune ligne « lue de travers » (voir lib/purchase-line-parse.ts). Sert à voir CE QU'ON ACHÈTE, article par article.
+/// Palette consignée perdue (rare) : sort du compte « à rendre » chez ce fournisseur ; sa caution est considérée comme perdue.
+model PalletLoss {
+  id          String   @id @default(cuid())
+  contactId   String // fournisseur
+  type        String // type de palette tel que l'app le range (« Euro », « Blocs »…)
+  qty         Int
+  unitPriceHt Float    @default(0)
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([contactId])
+}
+
 model PurchaseLine {
   id            String      @id @default(cuid())
   ledgerEntryId String

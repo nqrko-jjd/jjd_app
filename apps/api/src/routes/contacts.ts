@@ -6,6 +6,7 @@ import { purchaseRemaining } from '../lib/payment-tolerance.js';
 import { Router } from 'express';
 import { contactInput, contactPersonInput, normalizeName, round2 } from '@jjd/shared';
 import { prisma } from '../db.js';
+import { z } from 'zod';
 import { clientAccount } from '../lib/client-account.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
@@ -64,6 +65,22 @@ contactsRouter.get('/pallets/overview', requireAuth(...OFFICE), asyncHandler(asy
 
 /** Palettes consignées chez un fournisseur : solde par type + mouvements (factures / notes de crédit). */
 contactsRouter.get('/:id/pallets', requireAuth(...OFFICE), asyncHandler(async (req, res) => { res.json(await supplierPallets(req.params.id!)); }));
+
+/** Déclarer des palettes perdues (rare) : elles sortent du compte « à rendre », leur caution est perdue. */
+contactsRouter.post('/:id/pallets/lost', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+  const d = z.object({ type: z.string().trim().min(1).max(60), qty: z.coerce.number().int().min(1).max(500), note: z.string().trim().max(300).nullish() }).parse(req.body);
+  const current = await supplierPallets(req.params.id!);
+  const t = current.byType.find((b) => b.type === d.type);
+  if (!t || t.net < d.qty) throw new HttpError(422, `Il reste ${t?.net ?? 0} palette(s) « ${d.type} » à rendre chez ce fournisseur.`);
+  await prisma.palletLoss.create({ data: { contactId: req.params.id!, type: d.type, qty: d.qty, unitPriceHt: t.unitPriceHt, note: d.note || null, createdById: req.user!.id } });
+  res.json(await supplierPallets(req.params.id!));
+}));
+
+/** Annuler une perte déclarée par erreur. */
+contactsRouter.delete('/:id/pallets/lost/:lossId', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+  await prisma.palletLoss.deleteMany({ where: { id: req.params.lossId!, contactId: req.params.id! } });
+  res.json(await supplierPallets(req.params.id!));
+}));
 
 contactsRouter.get(
   '/merge-preview',

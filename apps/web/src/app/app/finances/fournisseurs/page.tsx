@@ -13,6 +13,12 @@ interface Supplier {
   invoices: { id: string; number: string | null; date: string | null; dueDate: string | null; total: number; paid: number; remaining: number }[];
   advances: { id: string; date: string | null; bank: string | null; amount: number; remaining: number }[];
 }
+/** « 2 palettes blocs », « 1 palette euro » : le type dit ce qu'il y avait sur la palette, on compte des palettes. */
+function palletText(n: number, type: string) {
+  const p = n > 1 ? 'palettes' : 'palette';
+  return type === 'Palette' ? `${n} ${p}` : `${n} ${p} ${type.toLowerCase()}`;
+}
+
 export default function SuppliersPage() {
   const { data, loading, error, reload } = useApi<{ items: Supplier[] }>('/api/finance/suppliers');
   const { data: pal } = useApi<{ items: { contactId: string | null; supplier: string; net: number; valueHt: number; lastDate: string | null; byType: { type: string; net: number }[] }[] }>('/api/contacts/pallets/overview');
@@ -41,12 +47,12 @@ export default function SuppliersPage() {
             {palToReturn.map((p) => <tr key={p.contactId ?? p.supplier}>
               <td>{p.contactId ? <Link href={`/app/contacts/${p.contactId}`}><strong>{p.supplier}</strong></Link> : <strong>{p.supplier}</strong>}</td>
               <td className="tnum"><span className="badge warn">{p.net}</span></td>
-              <td className="muted">{p.byType.filter((b) => b.net > 0).map((b) => `${b.net} ${b.type.toLowerCase()}`).join(', ')}</td>
+              <td className="muted">{p.byType.filter((b) => b.net > 0).map((b) => palletText(b.net, b.type)).join(', ')}</td>
               <td className="tnum"><Money value={p.valueHt} /></td>
               <td>{formatDateBE(p.lastDate)}</td>
             </tr>)}
           </tbody></table></div>
-          <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.82rem' }}>Compté sur les lignes des factures (+) et des notes de crédit (−) : une palette rendue revient à zéro dès que la note de crédit est encodée.</p>
+          <p className="muted" style={{ margin: '0.6rem 0 0', fontSize: '0.82rem' }}>Compté sur les palettes facturées en caution (+) et les notes de crédit de reprise (−). Une palette perdue se déclare sur la fiche du fournisseur, onglet Palettes.</p>
         </div>
       )}
       <div className="row" style={{ marginBottom: '1rem', flexWrap: 'wrap' }}>

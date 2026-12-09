@@ -25,16 +25,18 @@ export function palletType(label: string): string {
   return 'Palette';
 }
 
-export interface PalletMove { entryId: string; date: string | null; docNumber: string | null; credit: boolean; label: string; type: string; qty: number; unitPriceHt: number; totalHt: number }
-export interface PalletBalance { type: string; out: number; back: number; net: number; unitPriceHt: number; valueHt: number }
+/** `lostId` : palette déclarée perdue dans l'app (pas une ligne de facture) — sort du compte, caution perdue. */
+export interface PalletMove { entryId: string; date: string | null; docNumber: string | null; credit: boolean; label: string; type: string; qty: number; unitPriceHt: number; totalHt: number; lostId?: string }
+export interface PalletBalance { type: string; out: number; back: number; lost: number; net: number; unitPriceHt: number; valueHt: number }
 
 /** Solde par type : rendues − facturées ; la valeur est celle de la caution encore due par le fournisseur. */
 export function palletBalances(moves: PalletMove[]): { byType: PalletBalance[]; net: number; valueHt: number } {
   const map = new Map<string, PalletBalance>();
   for (const m of moves) {
-    const b = map.get(m.type) ?? { type: m.type, out: 0, back: 0, net: 0, unitPriceHt: m.unitPriceHt, valueHt: 0 };
-    if (m.qty >= 0) { b.out += m.qty; b.unitPriceHt = m.unitPriceHt || b.unitPriceHt; } else b.back += -m.qty;
-    b.net = Math.round((b.out - b.back) * 100) / 100;
+    const b = map.get(m.type) ?? { type: m.type, out: 0, back: 0, lost: 0, net: 0, unitPriceHt: m.unitPriceHt, valueHt: 0 };
+    if (m.lostId) b.lost += Math.abs(m.qty);
+    else if (m.qty >= 0) { b.out += m.qty; b.unitPriceHt = m.unitPriceHt || b.unitPriceHt; } else b.back += -m.qty;
+    b.net = Math.round((b.out - b.back - b.lost) * 100) / 100;
     b.valueHt = Math.round((b.valueHt + m.totalHt) * 100) / 100;
     map.set(m.type, b);
   }

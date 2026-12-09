@@ -25,17 +25,30 @@ export async function palletMoves(contactId?: string): Promise<(PalletMove & { c
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }
 
+/** Palettes déclarées perdues, sous forme de mouvements négatifs (caution perdue : déduite de la caution à récupérer). */
+async function lossMoves(contactId?: string) {
+  const losses = await prisma.palletLoss.findMany({ where: contactId ? { contactId } : {}, orderBy: { createdAt: 'desc' } });
+  return losses.map((l) => ({
+    entryId: l.id, lostId: l.id, date: l.createdAt.toISOString(), docNumber: null, credit: false,
+    label: `Perdue${l.qty > 1 ? 's' : ''}${l.note ? ` — ${l.note}` : ''}`, type: l.type, qty: -l.qty, unitPriceHt: l.unitPriceHt, totalHt: -Math.round(l.qty * l.unitPriceHt * 100) / 100,
+    contactId: l.contactId, supplier: '',
+  }));
+}
+
 export async function supplierPallets(contactId: string) {
-  const moves = await palletMoves(contactId);
+  const moves = [...(await palletMoves(contactId)), ...(await lossMoves(contactId))].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   return { ...palletBalances(moves), moves };
 }
 
 /** Tous les fournisseurs chez qui des palettes restent à rendre. */
 export async function palletsOverview() {
-  const moves = await palletMoves();
+  const invoiceMoves = await palletMoves();
+  const supplierOf = new Map(invoiceMoves.map((m) => [m.contactId, m.supplier]));
+  const moves = [...invoiceMoves, ...(await lossMoves()).map((l) => ({ ...l, supplier: supplierOf.get(l.contactId) ?? '—' }))]
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const by = new Map<string, typeof moves>();
   for (const m of moves) { const k = m.contactId ?? m.supplier; by.set(k, [...(by.get(k) ?? []), m]); }
-  return [...by.values()].map((ms) => ({ contactId: ms[0]!.contactId, supplier: ms[0]!.supplier, lastDate: ms[0]!.date, ...palletBalances(ms) }))
+  return [...by.values()].map((ms) => ({ contactId: ms[0]!.contactId, supplier: ms[0]!.supplier, lastDate: ms.find((m) => !m.lostId)?.date ?? null, ...palletBalances(ms) }))
     .filter((s) => s.net !== 0)
     .sort((a, b) => b.net - a.net);
 }

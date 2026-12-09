@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   PERSON_ROLES, ENTITIES, WORKSITE_STATUSES, WORKSITE_PRIORITIES, WORKSITE_SCOPES, WORKSITE_BILLING_MODES,
   WORKSITE_REQUEST_KINDS, WORKSITE_BILLING_CADENCES, WORKSITE_CONTACT_ROLES, WORKSITE_CONTACT_FOR,
-  CRM_STAGES, CRM_LOST_REASONS, INTERVENTION_PROBLEM_TYPES,
+  CRM_STAGES, CRM_LOST_REASONS, CRM_CLIENT_TYPES, CRM_ACTIVITY_KINDS, CRM_ARCHIVE_REASONS, INTERVENTION_PROBLEM_TYPES,
   CONTACT_TYPES, CLIENT_KINDS, WORKER_CONTRACT_TYPES, LEGAL_DOC_TYPES, VEHICLE_DOC_TYPES,
   BUILDING_CONTACT_ROLES, OCCUPANT_KINDS, VEHICLE_STATUSES, ADJUSTMENT_TYPES,
   PLANNING_EVENT_STATUSES, PLANNING_EVENT_KINDS, ABSENCE_KINDS, ABSENCE_PARTS,
@@ -206,6 +206,7 @@ export const crmOpportunityInput = z.object({
   nextActionOn: z.coerce.date().nullish(),
   nextActionNote: z.string().trim().nullish(),
   lostReason: z.enum(CRM_LOST_REASONS).nullish(),
+  clientType: z.enum(CRM_CLIENT_TYPES).nullish(),
   note: z.string().nullish(),
   problemType: z.enum(INTERVENTION_PROBLEM_TYPES).nullish(),
   unitLabel: z.string().trim().nullish(),
@@ -216,6 +217,18 @@ export const crmOpportunityInput = z.object({
   visitPreference: z.string().trim().nullish(),
   photos: z.array(z.object({ url: z.string(), thumbUrl: z.string().nullish() })).default([]),
 });
+
+export const crmActivityInput = z.object({
+  kind: z.enum(CRM_ACTIVITY_KINDS),
+  note: z.string().trim().max(4000).nullish(),
+  at: z.coerce.date().nullish(),
+  // en notant l'échange, on fixe la suite : prochaine action (et l'étape si elle avance)
+  nextActionOn: z.coerce.date().nullish(),
+  nextActionNote: z.string().trim().max(300).nullish(),
+  stage: z.enum(CRM_STAGES).nullish(),
+});
+
+export const crmArchiveInput = z.object({ reason: z.enum(CRM_ARCHIVE_REASONS), note: z.string().trim().max(500).nullish() });
 
 export const planningEventInput = z.object({
   // obligatoire pour une intervention ; facultatif pour un rendez-vous (rattaché sinon au poste « Rendez-vous sans chantier »)

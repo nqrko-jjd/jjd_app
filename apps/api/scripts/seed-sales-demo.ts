@@ -498,6 +498,31 @@ async function main() {
 
   await addDemoPhotos(prisma, photoSites, { id: adminId, name: people[0]!.name }, [...acps.map((a) => a.id), promoter.id]);
 
+  // ----------------------------------------------------- pipeline commerciale : une affaire par étape, avec journal
+  try {
+    const salesId = userIds['commercial@demo.jjd-consult.be'] ?? adminId;
+    const deals: { title: string; contactId: string; acpId?: string; type: string; source: string; stage: string; value: number | null; next: number | null; nextNote: string; log: [string, number, string][]; lost?: string; archived?: string }[] = [
+      { title: 'Entretien courant de l’immeuble (contrat annuel)', contactId: acps[1]!.id, acpId: acps[1]!.id, type: 'conseil_copro', source: 'Site internet', stage: 'new', value: null, next: 0, nextNote: 'Premier appel au conseil de copropriété', log: [] },
+      { title: 'Rénovation complète salle de bain', contactId: clients[7]!.id, type: 'particulier', source: 'Recommandation', stage: 'new', value: 14500, next: -1, nextNote: 'Rappeler Mme Lemaire', log: [] },
+      { title: 'Ravalement de façade arrière', contactId: acps[2]!.id, acpId: acps[2]!.id, type: 'syndic', source: 'E-mail', stage: 'contacted', value: 38000, next: 2, nextNote: 'Fixer la visite avec le gestionnaire', log: [['call', -3, 'Le syndic veut 2 devis pour l’AG de mars. Accès par la cour.']] },
+      { title: 'Cuisine et ouverture de mur porteur', contactId: clients[3]!.id, type: 'particulier', source: 'Réseaux sociaux', stage: 'visit_scheduled', value: 26000, next: 1, nextNote: 'Visite technique 10h — prendre les mesures', log: [['call', -6, 'Souhaite ouvrir la cuisine sur le salon. Plans de la maison disponibles.'], ['email', -5, 'Envoi de nos références cuisines.']] },
+      { title: 'Isolation de toiture et 2 chambres sous combles', contactId: clients[4]!.id, type: 'particulier', source: 'Client existant', stage: 'quote_todo', value: 62000, next: 3, nextNote: 'Envoyer le devis', log: [['visit', -4, 'Charpente saine, 85 m² à isoler. Velux x3 souhaités.'], ['call', -2, 'Confirme le budget, attend le devis avant fin de semaine.']] },
+      { title: 'Rénovation des communs (6 étages)', contactId: acps[0]!.id, acpId: acps[0]!.id, type: 'syndic', source: 'Client existant', stage: 'quote_sent', value: 41800, next: 4, nextNote: 'Relancer le gestionnaire', log: [['visit', -14, 'Peinture cage d’escalier + éclairage LED.'], ['quote', -8, 'Devis envoyé, présentation à l’AG du 15.']] },
+      { title: 'Appartements témoins — Les Terrasses du Lac', contactId: promoter.id, type: 'promoteur', source: 'Partenaire', stage: 'negotiation', value: 96000, next: -2, nextNote: 'Revoir le planning avec le promoteur', log: [['meeting', -10, 'Rencontre au bureau du promoteur : 4 appartements témoins.'], ['quote', -7, 'Devis envoyé.'], ['call', -3, 'Demande une remise de 5 % et un démarrage en février.']] },
+      { title: 'Remplacement des châssis', contactId: clients[9]!.id, type: 'particulier', source: 'Appel', stage: 'lost', value: 18000, next: null, nextNote: '', log: [['quote', -30, 'Devis envoyé.']], lost: 'prix' },
+      { title: 'Demande sans projet (formulaire)', contactId: clients[10]!.id, type: 'particulier', source: 'Site internet', stage: 'archived', value: null, next: null, nextNote: '', log: [], archived: 'pas_de_projet' },
+    ];
+    for (const deal of deals) {
+      const opp = await prisma.crmOpportunity.create({ data: {
+        title: deal.title, stage: deal.stage, contactId: deal.contactId, acpId: deal.acpId ?? null, clientType: deal.type, source: deal.source, estimatedValue: deal.value,
+        ownerId: salesId, nextActionOn: deal.next == null ? null : d(deal.next, 9), nextActionNote: deal.nextNote || null, lostReason: deal.lost ?? null,
+        archivedReason: deal.archived ?? null, archivedAt: deal.archived ? d(-12) : null,
+        lastActivityAt: deal.log.length ? d(deal.log[deal.log.length - 1]![1], 11) : null, createdAt: d(-20),
+      } });
+      for (const [kind, ago, note] of deal.log) await prisma.crmActivity.create({ data: { opportunityId: opp.id, kind, note, at: d(ago, 11), authorId: salesId, authorName: 'Léa' } });
+    }
+  } catch (e) { console.error('Pipeline de démo non créée :', e); }
+
   // ----------------------------------------------------- chantier d'immeuble à plusieurs étages (parcours syndic)
   // Les Tilleuls : lots par étage, un rapport et un PV de réception par logement, photos du fil classées par étage.
   // Sophie Martin (compte resident@) occupe le 3B : elle ne voit que son étage et le dossier général.

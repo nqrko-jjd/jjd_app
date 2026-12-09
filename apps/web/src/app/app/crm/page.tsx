@@ -1,42 +1,58 @@
 'use client';
 import { tr } from '@/lib/ui-language';
 import { SkeletonRows, ErrorState } from '@/components/States';
-import { Suspense, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/use-api';
 import { api } from '@/lib/api';
 import { PageHead, Money, formatDateBE, stageLabel } from '@/lib/ui';
 import { FormModal, type FieldDef } from '@/components/FormModal';
-import { CRM_STAGES, INTERVENTION_PROBLEM_TYPES, INTERVENTION_PROBLEM_TYPE_LABEL } from '@jjd/shared';
+import { Lightbox } from '@/components/Lightbox';
+import {
+  CRM_OPEN_STAGES, CRM_SOURCES, CRM_CLIENT_TYPES, CRM_CLIENT_TYPE_LABEL, CRM_ACTIVITY_KINDS, CRM_ACTIVITY_LABEL,
+  CRM_ARCHIVE_REASONS, CRM_ARCHIVE_REASON_LABEL, CRM_LOST_REASONS, INTERVENTION_PROBLEM_TYPES, INTERVENTION_PROBLEM_TYPE_LABEL,
+} from '@jjd/shared';
 import { RequestBriefCard } from '@/components/RequestBriefCard';
+import { DocStatusBadge } from '@/lib/doc-ui';
 import type { RequestBrief } from '@jjd/shared';
-import { Plus } from 'lucide-react';
+import { Plus, Phone, Mail, MapPin, CalendarClock, FileText, Archive, Trash2, RotateCcw, Trophy, X } from 'lucide-react';
 
-const CRM_SOURCE_OPTIONS = [
-  { value: 'portail', label: 'Portail client' },
-  { value: 'Appel', label: 'Appel' },
-  { value: 'E-mail', label: 'E-mail' },
-  { value: 'Client existant', label: 'Client existant' },
-  { value: 'Recommandation', label: 'Recommandation' },
-  { value: 'Site internet', label: 'Site internet' },
-  // posée automatiquement par la détection IA sur la boîte mail — jamais choisie à la main ;
-  // listée ici pour que le formulaire d'édition l'affiche correctement (pas de valeur "orpheline").
-  { value: 'email-ia', label: '🤖 Détectée par mail (IA)' },
-];
+type ClientType = (typeof CRM_CLIENT_TYPES)[number];
+type ActivityKind = (typeof CRM_ACTIVITY_KINDS)[number];
 
 interface Opp {
   requestBrief?: RequestBrief | null;
   id: string; title: string; stage: string; estimatedValue: number | null;
   source: string | null; nextActionOn: string | null; nextActionNote: string | null;
-  contact: { name: string } | null;
-  acp: { name: string } | null;
-  worksite?: { id: string; ref: string } | null;
+  clientType: ClientType | null; lastActivityAt: string | null; createdAt: string; updatedAt: string;
+  contact: { id: string; name: string; phone: string | null; email: string | null; kind: string | null; address?: string | null; postalCode?: string | null; city?: string | null } | null;
+  acp: { id: string; name: string } | null;
+  owner: { id: string; email: string; person: { displayName: string | null; firstName: string | null } | null } | null;
+  worksite?: { id: string; ref: string; status: string } | null;
   problemType: string | null; unitLabel: string | null; urgent: boolean;
   onSiteContactName: string | null; onSiteContactPhone: string | null;
   accessNotes: string | null; visitPreference: string | null;
-  note: string | null;
+  note: string | null; lostReason: string | null; archivedReason: string | null; archivedNote: string | null;
   photos: { id: string; url: string; thumbUrl: string | null }[];
+  activities: { id?: string; kind: ActivityKind; at: string; note: string | null; authorName?: string | null }[];
 }
+interface Board { columns: { stage: string; items: Opp[] }[]; today: Opp[]; noAction: number }
+
+const ACT_ICON: Record<ActivityKind, string> = { call: '📞', email: '✉️', sms: '💬', meeting: '🤝', visit: '🔎', quote: '📄', note: '📝' };
+const sourceLabel = (s: string | null) => CRM_SOURCES.find((x) => x.value === s)?.label ?? s;
+const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+function dueState(iso: string | null): 'late' | 'today' | 'later' | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime(); const s = dayStart();
+  return t < s ? 'late' : t < s + 864e5 ? 'today' : 'later';
+}
+function ago(iso: string | null) {
+  if (!iso) return null;
+  const d = Math.floor((dayStart() + 864e5 - new Date(iso).getTime()) / 864e5);
+  return d <= 0 ? 'aujourd’hui' : d === 1 ? 'hier' : `il y a ${d} j`;
+}
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };
 
 export default function CrmPage() {
   return (
@@ -48,32 +64,234 @@ export default function CrmPage() {
 
 function CrmInner() {
   const sp = useSearchParams();
-  const { data, loading, error, reload } = useApi<{ columns: { stage: string; items: Opp[] }[] }>('/api/crm');
+  const [mine, setMine] = useState(false);
+  const { data, loading, error, reload } = useApi<Board>(`/api/crm${mine ? '?mine=1' : ''}`);
   const [creating, setCreating] = useState(sp.get('new') === '1');
-  const [editing, setEditing] = useState<Opp | null>(null);
-  const [viewing, setViewing] = useState<Opp | null>(null);
+  const [openId, setOpenId] = useState<string | null>(sp.get('id'));
   const [actionError, setActionError] = useState('');
   const [moving, setMoving] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('');
+  const [view, setView] = useState<'board' | 'closed'>('board');
 
   async function move(id: string, stage: string) {
-    if(moving)return;
-    setMoving(id);setActionError('');
+    if (moving) return;
+    setMoving(id); setActionError('');
     try { await api(`/api/crm/${id}`, { method: 'PATCH', body: { stage } }); reload(); }
-    catch(e){setActionError(e instanceof Error?e.message:'Impossible de changer l’étape.');}
-    finally{setMoving(null);}
+    catch (e) { setActionError(e instanceof Error ? e.message : 'Impossible de changer l’étape.'); }
+    finally { setMoving(null); }
   }
 
-  const stages = CRM_STAGES.filter((s) => s !== 'won' && s !== 'lost');
+  const match = (o: Opp) => {
+    if (type && o.clientType !== type) return false;
+    if (!q.trim()) return true;
+    const n = q.trim().toLowerCase();
+    return [o.title, o.contact?.name, o.acp?.name, o.note].some((x) => x?.toLowerCase().includes(n));
+  };
+  const columns = data?.columns.map((c) => ({ ...c, items: c.items.filter(match) })) ?? [];
+  const today = (data?.today ?? []).filter(match);
+  const openValue = columns.reduce((s, c) => s + c.items.reduce((t, o) => t + (o.estimatedValue ?? 0), 0), 0);
+  const leads = columns.find((c) => c.stage === 'new')?.items.length ?? 0;
 
-  const oppFields: FieldDef[] = [
-    { name: 'title', label: 'Objet de la demande', required: true, full: true, placeholder: 'ex. Rénover une salle de bains' },
+  const createFields: FieldDef[] = [
+    { name: 'title', label: 'Projet / besoin', required: true, full: true, placeholder: 'ex. Entretien courant de l’immeuble, salle de bain…' },
     { name: 'contactId', label: 'Client', type: 'contact', contactTypeFilter: 'client', placeholder: 'Nom du client…' },
-    { name: 'acpId', label: 'Immeuble / ACP / projet (optionnel)', type: 'contact', contactTypeFilter: 'client', contactKindFilter: ['acp', 'developer'], placeholder: 'Nom de l’immeuble…' },
+    { name: 'clientType', label: 'Type de client', type: 'select', options: CRM_CLIENT_TYPES.map((t) => ({ value: t, label: CRM_CLIENT_TYPE_LABEL[t] })) },
+    { name: 'acpId', label: 'Immeuble / ACP / projet (facultatif)', type: 'contact', contactTypeFilter: 'client', contactKindFilter: ['acp', 'developer'], placeholder: 'Nom de l’immeuble…' },
+    { name: 'source', label: 'Origine', type: 'select', options: CRM_SOURCES.filter((s) => s.value !== 'email-ia' && s.value !== 'devis envoyé').map((s) => ({ value: s.value, label: s.label })) },
     { name: 'estimatedValue', label: 'Budget estimé HT (€)', type: 'number', placeholder: 'si connu' },
-    { name: 'source', label: 'Origine', type: 'select', options: CRM_SOURCE_OPTIONS },
-    { name: 'stage', label: 'Étape', type: 'select', options: stages.map((s) => ({ value: s, label: stageLabel(s) })) },
-    { name: 'nextActionOn', label: 'Date de prochaine action', type: 'date' },
-    { name: 'nextActionNote', label: 'Prochaine action', placeholder: 'ex. Rappeler pour confirmer le rendez-vous' },
+    { name: 'nextActionOn', label: 'Prochaine action le', type: 'date' },
+    { name: 'nextActionNote', label: 'Prochaine action', placeholder: 'ex. Rappeler pour fixer la visite' },
+    { name: 'note', label: 'Besoin et points à clarifier', type: 'textarea', full: true },
+  ];
+
+  return (
+    <>
+      <PageHead
+        eyebrow="Commercial"
+        title="Pipeline"
+        sub="Du premier contact à la signature"
+        action={<button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} strokeWidth={2} /> Nouvelle affaire</button>}
+      />
+
+      {creating && (
+        <FormModal
+          title="Nouvelle affaire"
+          fields={createFields}
+          initial={{ stage: 'new', nextActionOn: inDays(1), nextActionNote: 'Premier appel' }}
+          onClose={() => setCreating(false)}
+          onSubmit={async (v) => { const r = await api<{ opportunity: { id: string } }>('/api/crm', { method: 'POST', body: v }); reload(); setOpenId(r.opportunity.id); }}
+        />
+      )}
+      {openId && <DealPanel id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+
+      <div className="crm-toolbar">
+        <div className="seg" role="tablist">
+          <button role="tab" aria-selected={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>En cours</button>
+          <button role="tab" aria-selected={view === 'closed'} className={view === 'closed' ? 'on' : ''} onClick={() => setView('closed')}>Clôturées</button>
+        </div>
+        {view === 'board' && <>
+          <div className="seg">
+            <button className={!mine ? 'on' : ''} onClick={() => setMine(false)}>Toutes</button>
+            <button className={mine ? 'on' : ''} onClick={() => setMine(true)}>Mes affaires</button>
+          </div>
+          <input className="input" placeholder="Rechercher un client, un projet…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 260 }} />
+          <select className="select" value={type} onChange={(e) => setType(e.target.value)} style={{ maxWidth: 220 }}>
+            <option value="">Tous les types de client</option>
+            {CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}
+          </select>
+        </>}
+      </div>
+
+      {view === 'closed' ? <ClosedList onOpen={setOpenId} /> : <>
+        {loading && <SkeletonRows />}
+        {actionError && <p className="state error" role="alert">{actionError}</p>}
+        {error && !loading && <ErrorState message={error} onRetry={reload} />}
+        {data && (
+          <>
+            <div className="crm-kpis">
+              <div className="crm-kpi"><b>{today.length}</b><span>action{today.length > 1 ? 's' : ''} à faire aujourd’hui</span></div>
+              <div className="crm-kpi"><b>{leads}</b><span>nouveau{leads > 1 ? 'x' : ''} lead{leads > 1 ? 's' : ''} à contacter</span></div>
+              <div className="crm-kpi"><b><Money value={openValue} /></b><span>en cours (HT)</span></div>
+              {data.noAction > 0 && <div className="crm-kpi warn"><b>{data.noAction}</b><span>affaire{data.noAction > 1 ? 's' : ''} sans prochaine action</span></div>}
+            </div>
+
+            {today.length > 0 && (
+              <section className="card crm-today">
+                <h2><CalendarClock size={17} /> À faire aujourd’hui</h2>
+                {today.map((o) => {
+                  const st = dueState(o.nextActionOn);
+                  return (
+                    <button key={o.id} type="button" className="crm-today-row" onClick={() => setOpenId(o.id)}>
+                      <span className={`badge ${st === 'late' ? 'crit' : 'warn'}`}>{st === 'late' ? `En retard · ${formatDateBE(o.nextActionOn)}` : 'Aujourd’hui'}</span>
+                      <strong>{o.nextActionNote || 'Prochaine action'}</strong>
+                      <span className="muted">{o.contact?.name ?? o.acp?.name ?? '—'} · {o.title}</span>
+                      {o.contact?.phone && <a className="btn ghost small" href={`tel:${o.contact.phone}`} onClick={(e) => e.stopPropagation()}><Phone size={14} /> Appeler</a>}
+                    </button>
+                  );
+                })}
+              </section>
+            )}
+
+            <div className="kanban crm-board">
+              {columns.map((col) => {
+                const total = col.items.reduce((s, o) => s + (o.estimatedValue ?? 0), 0);
+                return (
+                  <div key={col.stage} className="kanban-col">
+                    <h3>{stageLabel(col.stage)}<span>{col.items.length}</span></h3>
+                    {total > 0 && <div className="total"><Money value={total} /></div>}
+                    {col.items.length === 0 && <p className="muted" style={{ fontSize: '0.8rem' }}>Aucune affaire</p>}
+                    {col.items.map((o) => {
+                      const st = dueState(o.nextActionOn);
+                      const last = o.activities?.[0];
+                      return (
+                        <div key={o.id} className="kanban-card" aria-busy={moving === o.id}>
+                          <div className="crm-card-top">
+                            <span className="eyebrow-mini">{o.contact?.name ?? o.acp?.name ?? 'Client à préciser'}</span>
+                            {o.clientType && <span className="chip">{CRM_CLIENT_TYPE_LABEL[o.clientType]}</span>}
+                          </div>
+                          <button type="button" className="crm-card-title" onClick={() => setOpenId(o.id)}>{o.title}</button>
+                          <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
+                            {o.urgent && <span className="badge crit" style={{ fontSize: '0.68rem' }}>Urgent</span>}
+                            {o.source && <span className="badge plain" style={{ fontSize: '0.68rem' }}>{o.source === 'email-ia' ? '🤖 Mail (à vérifier)' : sourceLabel(o.source)}</span>}
+                            {o.worksite && <a className="badge" style={{ fontSize: '0.68rem' }} href={`/app/chantiers/${o.worksite.id}`}>🏗 {o.worksite.ref}</a>}
+                            {o.photos.length > 0 && <span className="badge plain" style={{ fontSize: '0.68rem' }}>📷 {o.photos.length}</span>}
+                          </div>
+                          {o.estimatedValue != null && <div className="amount"><Money value={o.estimatedValue} /></div>}
+                          {o.nextActionOn ? (
+                            <div className={`crm-next ${st}`}>
+                              <CalendarClock size={13} /> {st === 'today' ? 'Aujourd’hui' : formatDateBE(o.nextActionOn)}{o.nextActionNote ? ` · ${o.nextActionNote}` : ''}
+                            </div>
+                          ) : <div className="crm-next none">Pas de prochaine action</div>}
+                          {last && <div className="muted" style={{ fontSize: '0.74rem', marginTop: '0.3rem' }}>{ACT_ICON[last.kind]} {CRM_ACTIVITY_LABEL[last.kind]} {ago(last.at)}</div>}
+                          <div className="crm-card-actions">
+                            {o.contact?.phone && <a className="btn ghost small" href={`tel:${o.contact.phone}`} title={o.contact.phone}><Phone size={14} /></a>}
+                            {o.contact?.email && <a className="btn ghost small" href={`mailto:${o.contact.email}`} title={o.contact.email}><Mail size={14} /></a>}
+                            <select className="select" aria-label={`Étape : ${o.title}`} disabled={moving !== null} value={o.stage} onChange={(e) => move(o.id, e.target.value)}>
+                              {CRM_OPEN_STAGES.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </>}
+    </>
+  );
+}
+
+/** Affaires gagnées, perdues ou sans suite, avec remise en pipeline. */
+function ClosedList({ onOpen }: { onOpen: (id: string) => void }) {
+  const [stage, setStage] = useState('');
+  const { data, loading, error, reload } = useApi<{ items: (Opp & { contact: { name: string } | null; worksite: { ref: string } | null })[] }>(`/api/crm/closed${stage ? `?stage=${stage}` : ''}`);
+  return (
+    <>
+      <div className="seg" style={{ marginBottom: '0.8rem' }}>
+        {[['', 'Toutes'], ['won', 'Gagnées'], ['lost', 'Perdues'], ['archived', 'Sans suite']].map(([k, l]) => <button key={k} className={stage === k ? 'on' : ''} onClick={() => setStage(k!)}>{l}</button>)}
+      </div>
+      {loading && <SkeletonRows />}
+      {error && <ErrorState message={error} onRetry={reload} />}
+      {data && (
+        <div className="card tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th>Affaire</th><th>Client</th><th>Issue</th><th>Montant HT</th><th>Mise à jour</th></tr></thead>
+            <tbody>
+              {data.items.length === 0 && <tr><td colSpan={5} className="muted">Aucune affaire clôturée.</td></tr>}
+              {data.items.map((o) => (
+                <tr key={o.id} className="clickable" onClick={() => onOpen(o.id)}>
+                  <td><strong>{o.title}</strong>{o.worksite && <span className="muted"> · {o.worksite.ref}</span>}</td>
+                  <td>{o.contact?.name ?? '—'}</td>
+                  <td><span className={`badge ${o.stage === 'won' ? 'ok' : o.stage === 'lost' ? 'crit' : 'plain'}`}>{stageLabel(o.stage)}</span>
+                    {o.stage === 'archived' && o.archivedReason && <span className="muted"> · {CRM_ARCHIVE_REASON_LABEL[o.archivedReason as keyof typeof CRM_ARCHIVE_REASON_LABEL] ?? o.archivedReason}</span>}
+                    {o.stage === 'lost' && o.lostReason && <span className="muted"> · {o.lostReason}</span>}</td>
+                  <td className="tnum">{o.estimatedValue != null ? <Money value={o.estimatedValue} /> : '—'}</td>
+                  <td>{formatDateBE(o.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Fiche affaire : client et coordonnées, journal des échanges, prochaine action, devis, clôture. */
+function DealPanel({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const router = useRouter();
+  const { data, loading, error, reload } = useApi<{ opportunity: Opp; quotes: { id: string; number: string | null; draftRef: string | null; status: string; totalHt: number; issuedOn: string | null }[] }>(`/api/crm/${id}`);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [act, setAct] = useState<{ kind: ActivityKind; note: string; next: string; nextNote: string }>({ kind: 'call', note: '', next: inDays(2), nextNote: '' });
+  const [closing, setClosing] = useState<null | 'archive' | 'lost' | 'delete'>(null);
+  const [reason, setReason] = useState('');
+  const [reasonNote, setReasonNote] = useState('');
+  const [lb, setLb] = useState<number | null>(null);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && lb == null) onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose, lb]);
+
+  const o = data?.opportunity;
+  const run = async (fn: () => Promise<unknown>, close = false) => {
+    setBusy(true); setErr('');
+    try { await fn(); onChanged(); if (close) onClose(); else reload(); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const editFields: FieldDef[] = useMemo(() => [
+    { name: 'title', label: 'Projet / besoin', required: true, full: true },
+    { name: 'contactId', label: 'Client', type: 'contact', contactTypeFilter: 'client' },
+    { name: 'clientType', label: 'Type de client', type: 'select', options: CRM_CLIENT_TYPES.map((t) => ({ value: t, label: CRM_CLIENT_TYPE_LABEL[t] })) },
+    { name: 'acpId', label: 'Immeuble / ACP / projet', type: 'contact', contactTypeFilter: 'client', contactKindFilter: ['acp', 'developer'] },
+    { name: 'source', label: 'Origine', type: 'select', options: CRM_SOURCES.map((s) => ({ value: s.value, label: s.label })) },
+    { name: 'estimatedValue', label: 'Budget estimé HT (€)', type: 'number' },
+    { name: 'stage', label: 'Étape', type: 'select', options: CRM_OPEN_STAGES.map((s) => ({ value: s, label: stageLabel(s) })) },
+    { name: 'nextActionOn', label: 'Prochaine action le', type: 'date' },
+    { name: 'nextActionNote', label: 'Prochaine action' },
     { name: 'note', label: 'Besoin et points à clarifier', type: 'textarea', full: true },
     { name: 'problemType', label: 'Type de problème', type: 'select', options: INTERVENTION_PROBLEM_TYPES.map((t) => ({ value: t, label: INTERVENTION_PROBLEM_TYPE_LABEL[t] })) },
     { name: 'unitLabel', label: 'Lot / appartement / zone' },
@@ -82,101 +300,151 @@ function CrmInner() {
     { name: 'onSiteContactPhone', label: 'Téléphone sur place' },
     { name: 'accessNotes', label: 'Consignes d’accès', type: 'textarea' },
     { name: 'visitPreference', label: 'Préférence de passage' },
-  ];
+  ], []);
+
+  const open = o && (CRM_OPEN_STAGES as readonly string[]).includes(o.stage);
+  const addr = o?.contact && [o.contact.address, [o.contact.postalCode, o.contact.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
   return (
-    <>
-      <PageHead
-        eyebrow="Commercial"
-        title="CRM / Pipeline"
-        sub="Suivi des demandes jusqu'au devis"
-        action={<button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} strokeWidth={2} /> Nouvelle opportunité</button>}
-      />
-      {viewing && <div className="modal-scrim"><div className="modal wiz" role="dialog" aria-modal="true" aria-label="Demande client"><div className="modal-head"><h2>{viewing.title}</h2><button className="btn ghost" onClick={() => setViewing(null)} aria-label={tr("Fermer")}>✕</button></div><div className="wiz-body"><p className="wiz-note">Informations déclarées par le client · à vérifier avant de planifier et de confirmer la facturation.</p><p style={{ whiteSpace: 'pre-wrap' }}>{viewing.note}</p>{viewing.requestBrief && <RequestBriefCard brief={viewing.requestBrief}/>}<p><strong>Accès :</strong> {viewing.accessNotes || 'À préciser'}</p><p><strong>Passage souhaité :</strong> {viewing.visitPreference || 'À convenir'}</p><div className="request-images">{viewing.photos.map(p => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.thumbUrl ?? p.url} alt="Photo transmise par le client"/></a>)}</div></div><div className="modal-foot"><button className="btn" onClick={() => setViewing(null)}>{tr("Fermer")}</button><button className="btn primary" onClick={() => { setEditing(viewing); setViewing(null); }}>Qualifier la demande</button></div></div></div>}
-      {creating && (
-        <FormModal
-          title="Nouvelle opportunité"
-          fields={oppFields}
-          initial={{ stage: 'new' }}
-          onClose={() => setCreating(false)}
-          onSubmit={async (v) => {
-            await api('/api/crm', { method: 'POST', body: v });
-            reload();
-          }}
-        />
-      )}
-      {editing && (
-        <FormModal
-          title={editing.title}
-          fields={oppFields}
-          initial={editing as unknown as Record<string, unknown>}
-          onClose={() => setEditing(null)}
-          onSubmit={async (v) => {
-            await api(`/api/crm/${editing.id}`, { method: 'PATCH', body: v });
-            reload();
-          }}
-        />
-      )}
-      {loading && <SkeletonRows />}
-      {actionError && <p className="state error" role="alert">{actionError}</p>}
-      {error && !loading && <ErrorState message={error} onRetry={reload} />}
-      {data && (
-        <div className="kanban crm-board">
-          {data.columns.map((col) => {
-            const total = col.items.reduce((s, o) => s + (o.estimatedValue ?? 0), 0);
-            return (
-            <div key={col.stage} className="kanban-col">
-              <h3>{stageLabel(col.stage)}<span>{col.items.length}</span></h3>
-              {total > 0 && <div className="total"><Money value={total} /></div>}
-              {col.items.map((o) => {
-                const overdue = o.nextActionOn && new Date(o.nextActionOn).getTime() < Date.now();
-                return (
-                  <div key={o.id} className="kanban-card" aria-busy={moving===o.id}>
-                    {(o.contact?.name ?? o.acp?.name) && <div className="eyebrow-mini">{o.contact?.name ?? o.acp?.name}</div>}
-                    <button type="button" className="crm-card-title" onClick={() => o.requestBrief ? setViewing(o) : setEditing(o)}>{o.title}</button>
-                    {o.worksite && <a className="chip" style={{ marginTop: '0.25rem', display: 'inline-block' }} href={`/app/chantiers/${o.worksite.id}`} title="Ouvrir le chantier">🏗 {o.worksite.ref} →</a>}
-                    {o.requestBrief?.sav && <a className="badge crit" style={{ marginTop: '0.25rem', marginRight: '0.3rem', display: 'inline-block' }} href={`/app/chantiers/${o.requestBrief.sav.worksiteId}`} title="Ouvrir le chantier concerné">SAV · {o.requestBrief.sav.ref}</a>}
-                    {o.source === 'email-ia' && (
-                      <span className="badge plain" style={{ fontSize: '0.68rem', marginTop: '0.2rem' }} title="Créée automatiquement depuis un mail par l'IA — à vérifier avant de la traiter comme confirmée">
-                        🤖 Détectée par mail, à vérifier
-                      </span>
-                    )}
-                    {(o.urgent || o.problemType || o.unitLabel) && (
-                      <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.3rem' }}>
-                        {o.urgent && <span className="badge crit" style={{ fontSize: '0.68rem' }}>Urgent</span>}
-                        {o.problemType && (
-                          <span className="badge" style={{ fontSize: '0.68rem' }}>
-                            {INTERVENTION_PROBLEM_TYPE_LABEL[o.problemType as keyof typeof INTERVENTION_PROBLEM_TYPE_LABEL] ?? o.problemType}
-                          </span>
-                        )}
-                        {o.unitLabel && <span className="badge" style={{ fontSize: '0.68rem' }}>{o.unitLabel}</span>}
-                      </div>
-                    )}
-                    {o.requestBrief && <button className="btn" onClick={() => setViewing(o)}>Lire la demande complète</button>}
-                    {o.estimatedValue != null && <div className="amount"><Money value={o.estimatedValue} /></div>}
-                    {o.nextActionOn && (
-                      <div className={overdue ? 'badge crit' : 'badge'} style={{ marginTop: '0.4rem', fontSize: '0.7rem' }}>
-                        {formatDateBE(o.nextActionOn)}{o.nextActionNote ? ` · ${o.nextActionNote}` : ''}
-                      </div>
-                    )}
-                    {o.photos.length > 0 && (
-                      <div className="row" style={{ gap: '0.3rem', marginTop: '0.4rem' }}>
-                        {o.photos.slice(0, 3).map((p) => (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img key={p.id} src={p.thumbUrl ?? p.url} alt="" style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover', border: '1px solid var(--line)' }} />
-                        ))}
-                        {o.photos.length > 3 && <span className="muted" style={{ fontSize: '0.72rem', alignSelf: 'center' }}>+{o.photos.length - 3}</span>}
-                      </div>
-                    )}
-                    <label className="crm-stage-label">Étape<select className="select" aria-label={`Étape : ${o.title}`} disabled={moving!==null} value={o.stage} onChange={e=>move(o.id,e.target.value)}>{CRM_STAGES.map(stage=><option key={stage} value={stage}>{stageLabel(stage)}</option>)}</select></label>
-                  </div>
-                );
-              })}
-            </div>
-            );
-          })}
+    <div className="modal-scrim" onClick={onClose}>
+      <aside className="crm-panel" role="dialog" aria-modal="true" aria-label="Fiche affaire" onClick={(e) => e.stopPropagation()}>
+        <div className="crm-panel-head">
+          <div>
+            <span className="eyebrow-mini">{o ? stageLabel(o.stage) : 'Affaire'}{o?.clientType ? ` · ${CRM_CLIENT_TYPE_LABEL[o.clientType]}` : ''}</span>
+            <h2>{o?.title ?? '…'}</h2>
+          </div>
+          <button className="btn ghost" onClick={onClose} aria-label={tr('Fermer')}><X size={18} /></button>
         </div>
-      )}
-    </>
+        {loading && !o && <SkeletonRows />}
+        {error && <ErrorState message={error} onRetry={reload} />}
+        {err && <p className="state error" role="alert">{err}</p>}
+        {o && <div className="crm-panel-body">
+          {editing && <FormModal title={o.title} fields={editFields} initial={{ ...o, contactId: o.contact?.id, acpId: o.acp?.id } as unknown as Record<string, unknown>} onClose={() => setEditing(false)} onSubmit={async (v) => { await api(`/api/crm/${o.id}`, { method: 'PATCH', body: v }); onChanged(); reload(); }} />}
+
+          <section className="crm-sec">
+            <div className="crm-client">
+              <div>
+                <strong>{o.contact?.name ?? 'Client à préciser'}</strong>
+                {o.acp && <div className="muted">🏢 {o.acp.name}</div>}
+                {addr && <div className="muted">{addr}</div>}
+                {o.source && <div className="muted" style={{ fontSize: '0.8rem' }}>Origine : {sourceLabel(o.source)}</div>}
+              </div>
+              {o.estimatedValue != null && <div className="amount"><Money value={o.estimatedValue} /> <span className="muted" style={{ fontSize: '0.75rem' }}>HT estimé</span></div>}
+            </div>
+            <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
+              {o.contact?.phone && <a className="btn" href={`tel:${o.contact.phone}`}><Phone size={15} /> {o.contact.phone}</a>}
+              {o.contact?.email && <a className="btn" href={`mailto:${o.contact.email}?subject=${encodeURIComponent(o.title)}`}><Mail size={15} /> E-mail</a>}
+              {addr && <a className="btn" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}`}><MapPin size={15} /> Itinéraire</a>}
+              {o.contact && <a className="btn ghost" href={`/app/contacts/${o.contact.id}`}>Fiche client →</a>}
+              <button className="btn ghost" onClick={() => setEditing(true)}>Modifier</button>
+            </div>
+          </section>
+
+          <section className="crm-sec">
+            <h3>Prochaine action</h3>
+            {o.nextActionOn ? (
+              <p className={`crm-next ${dueState(o.nextActionOn)}`} style={{ fontSize: '0.9rem' }}><CalendarClock size={15} /> {formatDateBE(o.nextActionOn)}{o.nextActionNote ? ` · ${o.nextActionNote}` : ''}</p>
+            ) : <p className="crm-next none">Aucune : fixez-en une pour ne pas oublier ce client.</p>}
+          </section>
+
+          {open && <section className="crm-sec">
+            <h3>Noter un échange</h3>
+            <div className="seg wrap">
+              {CRM_ACTIVITY_KINDS.map((k) => <button key={k} type="button" className={act.kind === k ? 'on' : ''} onClick={() => setAct({ ...act, kind: k })}>{ACT_ICON[k]} {CRM_ACTIVITY_LABEL[k]}</button>)}
+            </div>
+            <textarea className="input" rows={3} style={{ marginTop: '0.5rem' }} placeholder="Ce qui a été dit, ce que le client attend…" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} />
+            <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem', alignItems: 'end' }}>
+              <label className="field" style={{ margin: 0 }}><span className="muted" style={{ fontSize: '0.78rem' }}>Et ensuite, le</span><input className="input" type="date" value={act.next} onChange={(e) => setAct({ ...act, next: e.target.value })} /></label>
+              <label className="field" style={{ margin: 0, flex: '1 1 200px' }}><span className="muted" style={{ fontSize: '0.78rem' }}>Prochaine action</span><input className="input" placeholder="ex. Envoyer le devis, rappeler…" value={act.nextNote} onChange={(e) => setAct({ ...act, nextNote: e.target.value })} /></label>
+              <div className="row" style={{ gap: '0.3rem' }}>
+                {[['Demain', 1], ['+3 j', 3], ['+1 sem.', 7]].map(([l, n]) => <button key={l} type="button" className="btn ghost small" onClick={() => setAct({ ...act, next: inDays(n as number) })}>{l}</button>)}
+              </div>
+              <button className="btn primary" disabled={busy || (!act.note.trim() && act.kind === 'note')} onClick={() => run(async () => {
+                await api(`/api/crm/${o.id}/activities`, { method: 'POST', body: { kind: act.kind, note: act.note.trim() || null, nextActionOn: act.next || null, nextActionNote: act.nextNote.trim() || null } });
+                setAct({ kind: act.kind, note: '', next: inDays(2), nextNote: '' });
+              })}>Enregistrer</button>
+            </div>
+          </section>}
+
+          <section className="crm-sec">
+            <h3>Devis</h3>
+            {data.quotes.length > 0 ? (
+              <div className="crm-quotes">{data.quotes.map((d) => <a key={d.id} href={`/app/documents/${d.id}`} className="crm-quote"><FileText size={15} /> <strong>{d.number ?? d.draftRef ?? 'Brouillon'}</strong> <DocStatusBadge status={d.status} kind="quote" /> <Money value={d.totalHt} /></a>)}</div>
+            ) : <p className="muted">Aucun devis pour l’instant.</p>}
+            {open && <button className="btn" disabled={busy} style={{ marginTop: '0.5rem' }} onClick={() => run(async () => {
+              const r = await api<{ worksiteId: string }>(`/api/crm/${o.id}/quote`, { method: 'POST', body: {} });
+              const { document } = await api<{ document: { id: string } }>('/api/documents', { method: 'POST', body: { kind: 'quote', worksiteId: r.worksiteId } });
+              router.push(`/app/documents/${document.id}`);
+            }, true)}><FileText size={15} /> {data.quotes.length ? 'Nouveau devis' : 'Préparer le devis'}</button>}
+            {o.worksite && <a className="btn ghost" style={{ marginLeft: '0.4rem' }} href={`/app/chantiers/${o.worksite.id}`}>🏗 Chantier {o.worksite.ref} →</a>}
+          </section>
+
+          {(o.requestBrief || o.photos.length > 0 || o.note || o.accessNotes) && <section className="crm-sec">
+            <h3>La demande</h3>
+            {o.note && <p style={{ whiteSpace: 'pre-wrap' }}>{o.note}</p>}
+            {o.requestBrief && <RequestBriefCard brief={o.requestBrief} />}
+            {o.accessNotes && <p><strong>Accès :</strong> {o.accessNotes}</p>}
+            {o.visitPreference && <p><strong>Passage souhaité :</strong> {o.visitPreference}</p>}
+            {o.photos.length > 0 && <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>{o.photos.map((p, k) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={p.id} src={p.thumbUrl ?? p.url} alt="" onClick={() => setLb(k)} style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8, cursor: 'zoom-in', border: '1px solid var(--line)' }} />
+            ))}</div>}
+            {lb != null && <Lightbox items={o.photos.map((p) => ({ id: p.id, url: p.url, thumbUrl: p.thumbUrl }))} index={lb} onClose={() => setLb(null)} />}
+          </section>}
+
+          <section className="crm-sec">
+            <h3>Journal</h3>
+            {o.activities.length === 0 && <p className="muted">Aucun échange noté.</p>}
+            <ol className="crm-log">
+              {o.activities.map((a) => (
+                <li key={a.id}>
+                  <span className="ic">{ACT_ICON[a.kind]}</span>
+                  <div>
+                    <div><strong>{CRM_ACTIVITY_LABEL[a.kind]}</strong> <span className="muted">· {formatDateBE(a.at)}{a.authorName ? ` · ${a.authorName}` : ''}</span></div>
+                    {a.note && <div style={{ whiteSpace: 'pre-wrap' }}>{a.note}</div>}
+                  </div>
+                  <button className="btn ghost small" title="Retirer du journal" onClick={() => run(() => api(`/api/crm/${o.id}/activities/${a.id}`, { method: 'DELETE' }))}><X size={13} /></button>
+                </li>
+              ))}
+              <li className="muted"><span className="ic">✨</span><div>Affaire créée le {formatDateBE(o.createdAt)}</div></li>
+            </ol>
+          </section>
+
+          <section className="crm-sec crm-close">
+            {open ? <>
+              <h3>Clôturer</h3>
+              <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+                <button className="btn" disabled={busy} onClick={() => run(async () => { const r = await api<{ worksite: { id: string } }>(`/api/crm/${o.id}/win`, { method: 'POST', body: {} }); router.push(`/app/chantiers/${r.worksite.id}`); }, true)}><Trophy size={15} /> Gagnée → chantier</button>
+                <button className="btn" onClick={() => { setClosing('lost'); setReason('prix'); }}>Perdue…</button>
+                <button className="btn" onClick={() => { setClosing('archive'); setReason('spam'); }}><Archive size={15} /> Sans suite…</button>
+                <button className="btn ghost" style={{ color: 'var(--crit)' }} onClick={() => setClosing('delete')}><Trash2 size={15} /> Supprimer</button>
+              </div>
+            </> : <>
+              <h3>{stageLabel(o.stage)}{o.stage === 'archived' && o.archivedReason ? ` · ${CRM_ARCHIVE_REASON_LABEL[o.archivedReason as keyof typeof CRM_ARCHIVE_REASON_LABEL] ?? o.archivedReason}` : ''}</h3>
+              {o.archivedNote && <p className="muted">{o.archivedNote}</p>}
+              <div className="row" style={{ gap: '0.4rem' }}>
+                {!(o.stage === 'won' && o.worksite) && <button className="btn" disabled={busy} onClick={() => run(() => api(`/api/crm/${o.id}/restore`, { method: 'POST', body: {} }))}><RotateCcw size={15} /> Remettre dans la pipeline</button>}
+                {!(o.stage === 'won' && o.worksite) && <button className="btn ghost" style={{ color: 'var(--crit)' }} onClick={() => setClosing('delete')}><Trash2 size={15} /> Supprimer</button>}
+              </div>
+            </>}
+            {closing === 'archive' && <div className="crm-confirm">
+              <label>Pourquoi sans suite ?<select className="select" value={reason} onChange={(e) => setReason(e.target.value)}>{CRM_ARCHIVE_REASONS.map((r) => <option key={r} value={r}>{CRM_ARCHIVE_REASON_LABEL[r]}</option>)}</select></label>
+              <input className="input" placeholder="Précision (facultative)" value={reasonNote} onChange={(e) => setReasonNote(e.target.value)} />
+              <div className="row" style={{ gap: '0.4rem' }}><button className="btn primary" disabled={busy} onClick={() => run(() => api(`/api/crm/${o.id}/archive`, { method: 'POST', body: { reason, note: reasonNote || null } }), true)}>Classer sans suite</button><button className="btn ghost" onClick={() => setClosing(null)}>Annuler</button></div>
+              <span className="muted" style={{ fontSize: '0.78rem' }}>Elle reste consultable dans « Clôturées » et peut revenir dans la pipeline.</span>
+            </div>}
+            {closing === 'lost' && <div className="crm-confirm">
+              <label>Pourquoi perdue ?<select className="select" value={reason} onChange={(e) => setReason(e.target.value)}>{CRM_LOST_REASONS.map((r) => <option key={r} value={r}>{({ prix: 'Prix', delai: 'Délai', sans_reponse: 'Sans réponse', concurrent: 'Concurrent choisi', projet_annule: 'Projet annulé', hors_zone: 'Hors zone', autre: 'Autre' } as Record<string, string>)[r] ?? r}</option>)}</select></label>
+              <div className="row" style={{ gap: '0.4rem' }}><button className="btn primary" disabled={busy} onClick={() => run(() => api(`/api/crm/${o.id}`, { method: 'PATCH', body: { stage: 'lost', lostReason: reason, nextActionOn: null, nextActionNote: null } }), true)}>Marquer perdue</button><button className="btn ghost" onClick={() => setClosing(null)}>Annuler</button></div>
+            </div>}
+            {closing === 'delete' && <div className="crm-confirm danger">
+              <strong>Supprimer définitivement cette affaire ?</strong>
+              <span>Photos et journal compris, sans retour possible. Pour une demande simplement sans suite, préférez « Sans suite ».</span>
+              <div className="row" style={{ gap: '0.4rem' }}><button className="btn" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }} disabled={busy} onClick={() => run(() => api(`/api/crm/${o.id}`, { method: 'DELETE' }), true)}>Oui, supprimer</button><button className="btn ghost" onClick={() => setClosing(null)}>Annuler</button></div>
+            </div>}
+          </section>
+        </div>}
+      </aside>
+    </div>
   );
 }

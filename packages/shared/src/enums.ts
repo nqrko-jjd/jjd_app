@@ -250,25 +250,69 @@ export function parseStatusTags(raw: string | null | undefined): string[] {
 
 /* ---------------------------------------------------------- Pipeline CRM */
 
+/** Cycle de vente : du premier contact à la signature. (Anciennes étapes « to_qualify » → new, « follow_up » → negotiation.) */
 export const CRM_STAGES = [
-  'new', // demande reçue (portail, site, téléphone)
-  'to_qualify', // à qualifier / rappeler
-  'visit_scheduled', // visite technique planifiée
+  'new', // nouveau lead : demande reçue (portail, site, téléphone…), personne ne l'a encore traitée
+  'contacted', // le commercial a parlé au client, besoin compris
+  'visit_scheduled', // rendez-vous / visite technique
+  'quote_todo', // devis à faire
   'quote_sent', // devis envoyé
-  'follow_up', // relancé, en attente de réponse
+  'negotiation', // relances, ajustements, attente de décision
   'won', // gagné -> devient chantier
   'lost', // perdu
+  'archived', // sans suite : spam, doublon, hors zone… (récupérable)
 ] as const;
 export type CrmStage = (typeof CRM_STAGES)[number];
+/** Étapes affichées en colonnes de la pipeline (affaires ouvertes). */
+export const CRM_OPEN_STAGES = ['new', 'contacted', 'visit_scheduled', 'quote_todo', 'quote_sent', 'negotiation'] as const satisfies readonly CrmStage[];
 
 export const CRM_STAGE_LABEL: Record<CrmStage, string> = {
-  new: 'Nouvelle demande',
-  to_qualify: 'À qualifier',
-  visit_scheduled: 'Visite planifiée',
+  new: 'Nouveau lead',
+  contacted: 'Contacté',
+  visit_scheduled: 'RDV / visite',
+  quote_todo: 'Devis à faire',
   quote_sent: 'Devis envoyé',
-  follow_up: 'Relancé',
+  negotiation: 'Négociation',
   won: 'Gagné',
   lost: 'Perdu',
+  archived: 'Sans suite',
+};
+
+/** Classer sans suite : pourquoi (la suppression définitive reste possible pour le spam et les doublons). */
+export const CRM_ARCHIVE_REASONS = ['spam', 'doublon', 'hors_zone', 'hors_metier', 'injoignable', 'pas_de_projet', 'autre'] as const;
+export const CRM_ARCHIVE_REASON_LABEL: Record<(typeof CRM_ARCHIVE_REASONS)[number], string> = {
+  spam: 'Spam / démarchage', doublon: 'Doublon', hors_zone: 'Hors zone', hors_metier: 'Pas notre métier',
+  injoignable: 'Client injoignable', pas_de_projet: 'Pas de vrai projet', autre: 'Autre',
+};
+
+/** Type de client : oriente le discours (syndic ≠ particulier) et les statistiques. */
+export const CRM_CLIENT_TYPES = ['particulier', 'syndic', 'conseil_copro', 'promoteur', 'architecte', 'entreprise', 'commerce', 'public', 'autre'] as const;
+export const CRM_CLIENT_TYPE_LABEL: Record<(typeof CRM_CLIENT_TYPES)[number], string> = {
+  particulier: 'Particulier', syndic: 'Syndic', conseil_copro: 'Conseil de copropriété', promoteur: 'Promoteur',
+  architecte: 'Architecte / bureau d’études', entreprise: 'Entreprise', commerce: 'Commerce / horeca', public: 'Pouvoir public', autre: 'Autre',
+};
+
+/** D'où vient l'affaire (valeurs libres acceptées pour les anciennes cartes). */
+export const CRM_SOURCES = [
+  { value: 'Site internet', label: 'Site internet' },
+  { value: 'portail', label: 'Espace client' },
+  { value: 'Appel', label: 'Appel entrant' },
+  { value: 'E-mail', label: 'E-mail' },
+  { value: 'Recommandation', label: 'Recommandation' },
+  { value: 'Client existant', label: 'Client existant' },
+  { value: 'Réseaux sociaux', label: 'Réseaux sociaux' },
+  { value: 'Salon / événement', label: 'Salon / événement' },
+  { value: 'Prospection', label: 'Prospection' },
+  { value: 'Panneau de chantier', label: 'Panneau de chantier' },
+  { value: 'Partenaire', label: 'Partenaire / architecte' },
+  { value: 'email-ia', label: 'Détectée par mail (IA)' },
+  { value: 'devis envoyé', label: 'Devis envoyé (auto)' },
+] as const;
+
+/** Journal d'une affaire : ce qui s'est passé avec le client. */
+export const CRM_ACTIVITY_KINDS = ['call', 'email', 'sms', 'meeting', 'visit', 'quote', 'note'] as const;
+export const CRM_ACTIVITY_LABEL: Record<(typeof CRM_ACTIVITY_KINDS)[number], string> = {
+  call: 'Appel', email: 'E-mail', sms: 'SMS / WhatsApp', meeting: 'Rendez-vous', visit: 'Visite technique', quote: 'Devis', note: 'Note',
 };
 
 export const CRM_LOST_REASONS = [

@@ -555,6 +555,12 @@ model CrmOpportunity {
   nextActionOn   DateTime?
   nextActionNote String?
   lostReason     String?
+  clientType     String? // particulier | syndic | conseil_copro | promoteur | architecte | entreprise | commerce | public | autre
+  archivedReason String? // sans suite : spam | doublon | hors_zone | hors_metier | injoignable | pas_de_projet | autre
+  archivedNote   String?
+  archivedAt     DateTime?
+  lastActivityAt DateTime? // dernier échange noté au journal
+  activities     CrmActivity[]
   note           String?
   // Détails structurés d'une demande d'intervention déposée via le portail (parcours en 4
   // étapes) — nullable : une opportunité créée manuellement par le bureau n'en a pas besoin.
@@ -609,6 +615,21 @@ model MailSuggestion {
 
 /// Photo jointe à une demande d'intervention (déposée via le portail avant même la création
 /// du chantier) — même schéma que ReportPhoto.
+/// Journal d'une affaire : appels, e-mails, rendez-vous, visites, notes du commercial.
+model CrmActivity {
+  id            String         @id @default(cuid())
+  opportunityId String
+  opportunity   CrmOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  kind          String // call | email | sms | meeting | visit | quote | note
+  note          String?
+  at            DateTime       @default(now())
+  authorId      String?
+  authorName    String?
+  createdAt     DateTime       @default(now())
+
+  @@index([opportunityId, at])
+}
+
 model OpportunityPhoto {
   id            String         @id @default(cuid())
   opportunityId String

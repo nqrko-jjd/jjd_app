@@ -14,6 +14,7 @@ import { runArrivalNotices } from './lib/arrival-notices.js';
 import { runDepartureReminders } from './lib/departure-reminders.js';
 import { getDocPdfBuffer, runScheduledEmails } from './routes/documents.js';
 import { backfillBankMatches } from './lib/bank-match.js';
+import { migrateCrmStages } from './lib/crm-sync.js';
 import { backfillWorksiteGeo } from './lib/worksite-geo.js';
 import { pontoConfigured } from './lib/ponto.js';
 import { syncPonto } from './lib/ponto-sync.js';
@@ -71,6 +72,7 @@ async function backfillArchivedClosed() {
 
 await backfillMessageAudience();
 await backfillArchivedClosed();
+await migrateCrmStages();
 {
   const n = await backfillBankMatches();
   // eslint-disable-next-line no-console

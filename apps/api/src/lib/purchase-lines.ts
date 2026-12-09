@@ -171,3 +171,26 @@ export async function articleOccurrences(key: string, f: ArticleFilters) {
     .map((l) => ({ id: l.id, entryId: l.ledgerEntry.id, contactId: l.ledgerEntry.contactId, date: l.ledgerEntry.date?.toISOString() ?? null, docNumber: l.ledgerEntry.docNumber, slip: l.ledgerEntry.direction === 'delivery_slip', credit: l.ledgerEntry.direction === 'credit_note', supplier: l.ledgerEntry.contact?.name ?? l.ledgerEntry.supplierName ?? '—', worksiteRef: l.ledgerEntry.worksite?.ref ?? l.ledgerEntry.worksiteRef, label: l.label, qty: l.qty, unit: l.unit, unitPriceHt: l.unitPriceHt, discountPct: l.discountPct, totalHt: l.totalHt }))
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }
+
+/**
+ * Factures lues avant le 22/11/2026 : leurs lignes en négatif (« PALETTE EURO 400 -2. PC 15.00 15.00 -30.00 » : palettes rendues
+ * déduites sur une facture, Djoser notamment) n'étaient pas lues. Relecture unique, en tâche de fond, des PDF qui avaient du texte.
+ */
+const REREAD_KEY = 'purchaseLinesRereadNegatives';
+export async function rereadOldInvoiceLines(): Promise<void> {
+  if (await prisma.setting.findUnique({ where: { key: REREAD_KEY } })) return;
+  if (!(await pdftotextAvailable())) return;
+  const entries = await prisma.ledgerEntry.findMany({
+    where: { ...toScan, direction: { in: DIRECTIONS }, linesScanStatus: { in: ['lines', 'none'] }, linesScannedAt: { lt: new Date('2026-11-22T19:00:00Z') } },
+    select: { id: true, contactId: true, pdfPath: true, direction: true },
+  });
+  let found = 0;
+  for (const e of entries) {
+    const r = await scanEntryLines(e).catch(() => null);
+    if (r?.lines) found += r.lines;
+    await new Promise((res) => setTimeout(res, 20)); // laisser respirer le serveur
+  }
+  await prisma.setting.upsert({ where: { key: REREAD_KEY }, create: { key: REREAD_KEY, value: { at: new Date().toISOString(), entries: entries.length } }, update: {} });
+  // eslint-disable-next-line no-console
+  console.log(`[backfill] ${entries.length} PDF d'achat relus (lignes négatives : palettes rendues)`);
+}

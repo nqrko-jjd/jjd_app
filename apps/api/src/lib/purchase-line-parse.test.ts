@@ -61,3 +61,8 @@ test('note de crédit : quantité et montants négatifs', () => {
   const b = parseLine('123456 PALETTE GARANTIE -10 PC 20,00 -200,00')!;
   assert.equal(b.qty, -10); assert.equal(b.unitPriceHt, 20); assert.equal(b.code, '123456');
 });
+
+test('facture Djoser : palettes rendues déduites (ligne négative)', () => {
+  const a = parseLine('119730 PALETTE EURO 400                             -2.   PC                  15.00               15.00      -30.00')!;
+  assert.equal(a.code, '119730'); assert.equal(a.label, 'PALETTE EURO 400'); assert.equal(a.qty, -2); assert.equal(a.totalHt, -30);
+});

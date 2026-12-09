@@ -13,7 +13,11 @@ const TYPE_ICON: Record<InterventionProblemType, string> = {
   fuite: '💧', electricite: '⚡', chauffage: '🔥', porte: '🚪', peinture: '🎨', toiture: '🏠', autre: '✏️',
 };
 
-const STEPS = ['Immeuble', 'Problème', 'Accès', 'Vérification'] as const;
+// 1. quoi (le plus simple d'abord : une tuile, une photo) · 2. où · 3. quand et comment entrer · 4. relire et envoyer
+const STEPS = ['Le problème', 'Où ?', 'Urgence et accès', 'Envoi'] as const;
+
+/** Parties communes proposées en un clic (s'ajoutent aux lots connus de l'immeuble). */
+const COMMON_ZONES = ['Hall d’entrée', 'Cage d’escalier', 'Ascenseur', 'Caves', 'Parking / garage', 'Local poubelles', 'Local technique', 'Façade', 'Toiture', 'Jardin / abords'] as const;
 
 type Urgency = 'normal' | 'soon' | 'urgent';
 const URGENCIES: { key: Urgency; label: string; hint: string }[] = [
@@ -25,7 +29,7 @@ const URGENCIES: { key: Urgency; label: string; hint: string }[] = [
 interface Building { id: string; name: string; address: string }
 interface RequestContext { units: { label: string }[]; contacts: { id: string; name: string; phone: string; email: string }[]; worksites: { id: string; ref: string; title: string }[] }
 interface Photo { url: string; thumbUrl: string | null }
-type FieldKey = 'buildingId' | 'newAddress' | 'problemType' | 'title';
+type FieldKey = 'buildingId' | 'newAddress' | 'problemType';
 /** Valeur du sélecteur pour un immeuble que JJD ne connaît pas encore. */
 const NEW_BUILDING = '__new__';
 /** Un champ obligatoire manquant : le champ + l'étape où le corriger (nommés dans le bandeau). */
@@ -68,6 +72,7 @@ function DemandeInner() {
   const [done, setDone] = useState<{ reference: string } | null>(null);
   const [blocked, setBlocked] = useState<Blocker | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [otherZone, setOtherZone] = useState('');
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -123,15 +128,23 @@ function DemandeInner() {
   /** Champs obligatoires manquants pour les étapes jusqu'à `upTo` (dans l'ordre du parcours). */
   function missing(upTo: number): Blocker[] {
     const out: Blocker[] = [];
-    if (upTo >= 1 && needsBuilding) {
-      if (isNewBuilding) { if (newAddress.length < 3) out.push({ field: 'newAddress', label: 'Adresse de l’immeuble', step: 1 }); }
-      else if (!buildings.some(b => b.id === f.buildingId)) out.push({ field: 'buildingId', label: 'Immeuble concerné', step: 1 });
+    if (upTo >= 1 && f.problemType === '') out.push({ field: 'problemType', label: 'Type de problème', step: 1 });
+    if (upTo >= 2 && needsBuilding) {
+      if (isNewBuilding) { if (newAddress.length < 3) out.push({ field: 'newAddress', label: 'Adresse de l’immeuble', step: 2 }); }
+      else if (!buildings.some(b => b.id === f.buildingId)) out.push({ field: 'buildingId', label: 'Immeuble concerné', step: 2 });
     }
-    if (upTo >= 2 && f.problemType === '') out.push({ field: 'problemType', label: 'Type de problème', step: 2 });
-    if (upTo >= 2 && f.title.trim().length < 3) out.push({ field: 'title', label: 'Objet de la demande (3 caractères minimum)', step: 2 });
     return out;
   }
   const fieldErr = (k: FieldKey) => (blocked?.field === k ? blocked : null);
+  // objet facultatif : sans saisie, « Électricité — Hall d’entrée »
+  const zonesText = brief.units.map(u => u.label.trim()).filter(Boolean).join(', ');
+  const autoTitle = [f.problemType ? INTERVENTION_PROBLEM_TYPE_LABEL[f.problemType] : 'Demande d’intervention', zonesText].filter(Boolean).join(' — ');
+  const effectiveTitle = f.title.trim().length >= 3 ? f.title.trim() : autoTitle;
+  const hasZone = (label: string) => brief.units.some(u => u.label.trim().toLowerCase() === label.toLowerCase());
+  function toggleZone(label: string) {
+    patchBrief({ units: hasZone(label) ? brief.units.filter(u => u.label.trim().toLowerCase() !== label.toLowerCase()) : [...brief.units, { label, purpose: 'affected' }] });
+  }
+  function addOtherZone() { const z = otherZone.trim(); if (z && !hasZone(z)) patchBrief({ units: [...brief.units, { label: z, purpose: 'affected' }] }); setOtherZone(''); }
 
   function goNext() {
     const first = missing(step)[0];
@@ -170,7 +183,7 @@ function DemandeInner() {
     if (busy || uploading) return;
     if (brief.contacts.some(c => !c.name.trim())) { setFailure('Renseignez le nom de chaque personne ou retirez la ligne vide.'); setStep(3); return; }
     if (brief.contacts.some(c => c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email))) { setFailure('Vérifiez les adresses e-mail des personnes à joindre.'); setStep(3); return; }
-    if (brief.units.some(u => !u.label.trim())) { setFailure('Renseignez chaque appartement ou retirez la ligne vide.'); setStep(1); return; }
+    if (brief.units.some(u => !u.label.trim())) { setFailure('Renseignez chaque appartement ou retirez la ligne vide.'); setStep(2); return; }
     const first = missing(3)[0];
     if (first) { setBlocked(first); return; }
     setBusy(true);
@@ -181,7 +194,7 @@ function DemandeInner() {
         body: {
           requestKey,
           requestBrief,
-          title: f.title.trim(),
+          title: effectiveTitle,
           buildingId: isNewBuilding ? null : f.buildingId || null,
           unitLabel: brief.units.length ? brief.units.map(u => u.label).join(', ') : f.unitLabel.trim() || null,
           details: f.details.trim() || null,
@@ -215,8 +228,14 @@ function DemandeInner() {
             <div className="p-done" role="status">
               <div className="ok"><Check size={26} strokeWidth={2.4} /></div>
               <h2>Demande transmise à JJD Consult</h2>
-              <p className="p-note" style={{ marginTop: '0.4rem' }}>Nous revenons vers vous rapidement. Gardez cette référence pour tout échange.</p>
+              <p className="p-note" style={{ marginTop: '0.4rem' }}>Gardez cette référence pour tout échange.</p>
               {done.reference && <span className="ref">{done.reference}</span>}
+              <ol className="p-req-next">
+                <li className="on"><b>Demande reçue</b><span>JJD l’analyse et vous recontacte si une précision manque.</span></li>
+                <li><b>Passage planifié</b><span>La date et l’équipe apparaissent dans « Interventions » et « Planning ».</span></li>
+                <li><b>Intervention</b><span>Photos et rapport signé sur place, visibles dans votre espace.</span></li>
+                <li><b>Facture</b><span>Rattachée à l’intervention, dans « Documents ».</span></li>
+              </ol>
               <div className="acts">
                 <button className="p-btn-primary" onClick={() => router.push('/portail/interventions')}>Suivre l’intervention</button>
                 <button className="p-btn-line" onClick={() => router.push('/portail/accueil')}>Retour à l’accueil</button>
@@ -254,19 +273,74 @@ function DemandeInner() {
 
             {step === 1 && (
               <>
-                {needsBuilding && !noBuilding && (
+                <h2 className="p-req-q">Quel est le problème ?</h2>
+                <div className="p-type-grid">
+                  {INTERVENTION_PROBLEM_TYPES.map((t) => (
+                    <button key={t} type="button" aria-pressed={f.problemType === t} className={`p-type-btn${f.problemType === t ? ' on' : ''}`} onClick={() => { setF({ ...f, problemType: t }); setBlocked(null); }}>
+                      <span className="ic">{TYPE_ICON[t]}</span>
+                      {INTERVENTION_PROBLEM_TYPE_LABEL[t]}
+                    </button>
+                  ))}
+                </div>
+                {fieldErr('problemType') && <span className="p-field-error" style={{ display: 'block', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>Choisissez le type de problème (« Autre » si vous hésitez).</span>}
+
+                <div className="p-field">
+                  <label>Une photo vaut mieux qu’un long message</label>
+                  <div className="p-photo-grid">
+                    {photos.map((p, i) => (
+                      <div key={i} className="p-photo-thumb">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.thumbUrl ?? p.url} alt="" />
+                        <button type="button" onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))} aria-label="Retirer">✕</button>
+                      </div>
+                    ))}
+                    <label className="p-photo-add p-photo-add-big">
+                      {uploading ? 'Envoi…' : <><span aria-hidden>📷</span><span>{photos.length ? 'Ajouter' : 'Prendre ou joindre une photo'}</span></>}
+                      <input type="file" accept="image/*,application/pdf" multiple hidden disabled={uploading} onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} />
+                    </label>
+                  </div>
+                  <span className="p-note" style={{ fontSize: '0.78rem' }}>Photos ou PDF (rapport, plan…), 15 Mo maximum par fichier.</span>
+                  <div className="p-request-files">{brief.attachments.map((a, i) => <div key={i}><FileText size={18}/><span>{a.name}</span><button className="p-btn-line" aria-label={`Retirer ${a.name}`} onClick={() => patchBrief({ attachments: brief.attachments.filter((_, j) => j !== i) })}><X size={16}/></button></div>)}</div>
+                </div>
+
+                <div className="p-field">
+                  <label htmlFor="dem-details">En quelques mots <span style={{ fontWeight: 500, color: 'var(--p-ink-3)' }}>— facultatif</span></label>
+                  <textarea id="dem-details" className="p-textarea" rows={3} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} placeholder="ex. L’éclairage du hall ne s’allume plus depuis lundi, l’interrupteur ne répond pas." />
+                </div>
+
+                <details className="p-req-more">
+                  <summary>Ajouter des précisions <span>(facultatif : titre, historique, mesures prises, référence…)</span></summary>
                   <div className="p-field">
-                    <label htmlFor="dem-building">Immeuble concerné *</label>
+                    <label htmlFor="dem-title">Titre de la demande</label>
+                    <input id="dem-title" className="p-input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder={autoTitle} />
+                    <span className="p-note" style={{ fontSize: '0.78rem' }}>Laissé vide : « {autoTitle} ».</span>
+                  </div>
+                  <div className="p-field"><label className="p-request-check"><input type="checkbox" checked={brief.repeated} onChange={e => patchBrief({ repeated: e.target.checked })}/> Ce problème s’est déjà produit</label></div>
+                  {brief.repeated && <div className="p-field"><label htmlFor="dem-history">Dates et interventions précédentes</label><textarea id="dem-history" className="p-textarea" rows={3} value={brief.history} onChange={e => patchBrief({ history: e.target.value })} placeholder="Dates connues, réparations déjà tentées, évolution…"/>{context.worksites.length > 0 && <><label htmlFor="dem-related">Dossier JJD déjà connu</label><select id="dem-related" className="p-select" value={brief.relatedWorksiteId ?? ''} onChange={e => patchBrief({ relatedWorksiteId: e.target.value || null })}><option value="">Aucun / je ne sais pas</option>{context.worksites.map(w => <option key={w.id} value={w.id}>{w.ref} · {w.title}</option>)}</select></>}</div>}
+                  <div className="p-field"><label htmlFor="dem-measures">Mesures déjà prises</label><textarea id="dem-measures" className="p-textarea" rows={2} value={brief.measures} onChange={e => patchBrief({ measures: e.target.value })} placeholder="Ex. eau coupée, protection installée, aucune pour le moment…"/></div>
+                  <fieldset className="p-request-goals"><legend>Qu’attendez-vous de notre passage ?</legend>{Object.entries(REQUEST_GOALS).map(([key, label]) => <label key={key} className="p-request-check"><input type="checkbox" checked={brief.goals.includes(key as keyof typeof REQUEST_GOALS)} onChange={e => patchBrief({ goals: e.target.checked ? [...brief.goals, key as keyof typeof REQUEST_GOALS] : brief.goals.filter(g => g !== key) })}/>{label}</label>)}</fieldset>
+                  <div className="p-field"><label htmlFor="dem-reference">Votre référence de dossier / sinistre</label><input id="dem-reference" className="p-input" value={brief.clientReference} onChange={e => patchBrief({ clientReference: e.target.value })} placeholder="ex. SIN 2026-03"/></div>
+                </details>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <h2 className="p-req-q">Où se trouve le problème ?</h2>
+                {needsBuilding && !noBuilding && (buildings.length > 1 || f.buildingId === NEW_BUILDING || !selectedBuilding) && (
+                  <div className="p-field">
+                    <label htmlFor="dem-building">Immeuble *</label>
                     <select id="dem-building" className={`p-select${fieldErr('buildingId') ? ' error' : ''}`} value={f.buildingId} onChange={(e) => changeBuilding(e.target.value)}>
                       <option value="">Choisir un immeuble…</option>
                       {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                       <option value={NEW_BUILDING}>+ Nouvel immeuble (pas dans la liste)</option>
                     </select>
-                    {(brief.units.length > 0 || brief.contacts.length > 0) && <p className="p-note">Changer d’immeuble réinitialise les appartements et les personnes sélectionnées.</p>}
+                    {(brief.units.length > 0 || brief.contacts.length > 0) && <p className="p-note">Changer d’immeuble réinitialise les endroits et les personnes sélectionnés.</p>}
                     {fieldErr('buildingId') && <span className="p-field-error">Choisissez l’immeuble concerné pour continuer.</span>}
-                    {selectedBuilding?.address && <p className="p-note" style={{ marginTop: '0.2rem' }}>📍 {selectedBuilding.address}</p>}
                   </div>
                 )}
+                {selectedBuilding && buildings.length === 1 && <p className="p-req-building">🏢 <strong>{selectedBuilding.name}</strong>{selectedBuilding.address && <span className="p-note">{selectedBuilding.address}</span>}<button type="button" className="edit" onClick={() => changeBuilding(NEW_BUILDING)}>Autre immeuble</button></p>}
+                {selectedBuilding && buildings.length > 1 && selectedBuilding.address && <p className="p-note" style={{ marginTop: '-0.5rem' }}>📍 {selectedBuilding.address}</p>}
                 {!needsBuilding && !noBuilding && <p className="p-note">Cette demande concerne : <strong>{me.scopeLabel ?? me.label}</strong></p>}
                 {isNewBuilding && (
                   <>
@@ -282,106 +356,79 @@ function DemandeInner() {
                     </div>
                   </>
                 )}
-                <div className="p-request-section-head"><h2>Appartements ou zones concernés</h2><button className="p-btn-line" type="button" onClick={() => patchBrief({ units: [...brief.units, { label: '', purpose: 'affected' }] })}><Plus size={16}/> Ajouter une zone</button></div>
-                <p className="p-note">Un même problème peut concerner plusieurs logements. L’origine signalée sera vérifiée sur place.</p>
-                {contextLoading && <p role="status" className="p-note">Chargement des informations de l’immeuble…</p>}
-                <datalist id="known-units">{context.units.map((u, i) => <option key={i} value={u.label}/>)}</datalist>
-                {brief.units.map((unit, i) => <div className="p-request-unit" key={i}><input className="p-input" aria-label={`Appartement ou zone ${i + 1}`} list="known-units" value={unit.label} placeholder="D02, hall, toiture…" onChange={e => patchBrief({ units: brief.units.map((u, j) => j === i ? { ...u, label: e.target.value } : u) })}/><select className="p-select" aria-label={`Situation de la zone ${i + 1}`} value={unit.purpose} onChange={e => patchBrief({ units: brief.units.map((u, j) => j === i ? { ...u, purpose: e.target.value as typeof u.purpose } : u) })}>{Object.entries(REQUEST_LOCATIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><button className="p-btn-line" aria-label="Retirer la zone" onClick={() => patchBrief({ units: brief.units.filter((_, j) => j !== i) })}><X size={16}/></button></div>)}
-                {!brief.units.length && <p className="p-request-empty">Précisez les logements si vous les connaissez, ou continuez pour décrire le problème.</p>}
-                <div className="p-field"><label htmlFor="dem-reference">Votre référence de dossier / sinistre</label><input id="dem-reference" className="p-input" value={brief.clientReference} onChange={e => patchBrief({ clientReference: e.target.value })} placeholder="Facultatif · ex. SIN 2026-03"/></div>
 
-              </>
-            )}
-
-            {step === 2 && (
-              <>
-                <label style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--p-ink-2)' }}>Type de problème *</label>
-                <div className="p-type-grid">
-                  {INTERVENTION_PROBLEM_TYPES.map((t) => (
-                    <button key={t} type="button" className={`p-type-btn${f.problemType === t ? ' on' : ''}`} onClick={() => { setF({ ...f, problemType: t }); setBlocked(null); }}>
-                      <span className="ic">{TYPE_ICON[t]}</span>
-                      {INTERVENTION_PROBLEM_TYPE_LABEL[t]}
-                    </button>
-                  ))}
-                </div>
-                {fieldErr('problemType') && <span className="p-field-error" style={{ display: 'block', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>Sélectionnez le type de problème.</span>}
                 <div className="p-field">
-                  <label htmlFor="dem-title">Objet de la demande *</label>
-                  <input id="dem-title" className={`p-input${fieldErr('title') ? ' error' : ''}`} required value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setBlocked(null); }} placeholder="ex. Fuite dans le local technique" />
-                  {fieldErr('title') && <span className="p-field-error">Résumez le problème en quelques mots (3 caractères minimum).</span>}
-                </div>
-                <div className="p-field">
-                  <label htmlFor="dem-details">Description <span style={{ fontWeight: 500, color: 'var(--p-ink-3)' }}>— facultative</span></label>
-                  <textarea id="dem-details" className="p-textarea" rows={4} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} placeholder="Localisation précise, depuis quand, contexte…" />
-                  <span className="p-note" style={{ fontSize: '0.78rem' }}>Plus vous êtes précis, plus notre passage est efficace.</span>
-                </div>
-                <div className="p-field">
-                  <label>Urgence</label>
-                  <div className="p-urg-grid" role="radiogroup" aria-label="Urgence">
-                    {URGENCIES.map((u) => (
-                      <button key={u.key} type="button" role="radio" aria-checked={f.urgency === u.key} className={`p-urg ${u.key}${f.urgency === u.key ? ' on' : ''}`} onClick={() => setF({ ...f, urgency: u.key })}>
-                        <b>{u.label}</b>
-                        <span>{u.hint}</span>
-                      </button>
-                    ))}
+                  <label>Touchez les endroits concernés <span style={{ fontWeight: 500, color: 'var(--p-ink-3)' }}>— un ou plusieurs</span></label>
+                  {contextLoading && <p role="status" className="p-note">Chargement des appartements de l’immeuble…</p>}
+                  <div className="p-zone-chips" role="group" aria-label="Parties communes">
+                    {COMMON_ZONES.map((z) => <button key={z} type="button" aria-pressed={hasZone(z)} className={`p-zone${hasZone(z) ? ' on' : ''}`} onClick={() => toggleZone(z)}>{hasZone(z) && <Check size={14} />}{z}</button>)}
                   </div>
-                </div>
-                <div className="p-field"><label className="p-request-check"><input type="checkbox" checked={brief.repeated} onChange={e => patchBrief({ repeated: e.target.checked })}/> Ce problème s’est déjà produit</label></div>
-                {brief.repeated && <div className="p-field"><label htmlFor="dem-history">Dates et interventions précédentes</label><textarea id="dem-history" className="p-textarea" rows={3} value={brief.history} onChange={e => patchBrief({ history: e.target.value })} placeholder="Dates connues, réparations déjà tentées, évolution…"/>{context.worksites.length > 0 && <><label htmlFor="dem-related">Dossier JJD déjà connu</label><select id="dem-related" className="p-select" value={brief.relatedWorksiteId ?? ''} onChange={e => patchBrief({ relatedWorksiteId: e.target.value || null })}><option value="">Aucun / je ne sais pas</option>{context.worksites.map(w => <option key={w.id} value={w.id}>{w.ref} · {w.title}</option>)}</select></>}</div>}
-                <div className="p-field"><label htmlFor="dem-measures">Mesures déjà prises</label><textarea id="dem-measures" className="p-textarea" rows={2} value={brief.measures} onChange={e => patchBrief({ measures: e.target.value })} placeholder="Ex. eau coupée, protection installée, aucune pour le moment…"/></div>
-                <fieldset className="p-request-goals"><legend>Qu’attendez-vous de notre passage ?</legend>{Object.entries(REQUEST_GOALS).map(([key, label]) => <label key={key} className="p-request-check"><input type="checkbox" checked={brief.goals.includes(key as keyof typeof REQUEST_GOALS)} onChange={e => patchBrief({ goals: e.target.checked ? [...brief.goals, key as keyof typeof REQUEST_GOALS] : brief.goals.filter(g => g !== key) })}/>{label}</label>)}</fieldset>
-                <div className="p-field">
-                  <label>Photos et documents PDF</label>
-                  <p className="p-note">Photos du problème, rapport précédent, plan… 15 Mo maximum par fichier.</p>
-                  <div className="p-photo-grid">
-                    {photos.map((p, i) => (
-                      <div key={i} className="p-photo-thumb">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.thumbUrl ?? p.url} alt="" />
-                        <button type="button" onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))} aria-label="Retirer">✕</button>
+                  {context.units.length > 0 && (
+                    <>
+                      <p className="p-note" style={{ margin: '0.6rem 0 0.3rem' }}>Appartements</p>
+                      <div className="p-zone-chips" role="group" aria-label="Appartements">
+                        {context.units.map((u) => <button key={u.label} type="button" aria-pressed={hasZone(u.label)} className={`p-zone${hasZone(u.label) ? ' on' : ''}`} onClick={() => toggleZone(u.label)}>{hasZone(u.label) && <Check size={14} />}{u.label}</button>)}
                       </div>
-                    ))}
-                    <label className="p-photo-add">
-                      {uploading ? 'Envoi…' : '+'}
-                      <input type="file" accept="image/*,application/pdf" multiple hidden disabled={uploading} onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} />
-                    </label>
+                    </>
+                  )}
+                  <div className="p-zone-other">
+                    <input className="p-input" aria-label="Autre endroit" value={otherZone} onChange={(e) => setOtherZone(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOtherZone(); } }} placeholder={context.units.length ? 'Autre endroit…' : 'Appartement ou endroit, ex. App 3B, 2e étage…'} />
+                    <button type="button" className="p-btn-line" disabled={!otherZone.trim()} onClick={addOtherZone}><Plus size={16}/> Ajouter</button>
                   </div>
-                </div>                <div className="p-request-files">{brief.attachments.map((a, i) => <div key={i}><FileText size={18}/><span>{a.name}</span><button className="p-btn-line" aria-label={`Retirer ${a.name}`} onClick={() => patchBrief({ attachments: brief.attachments.filter((_, j) => j !== i) })}><X size={16}/></button></div>)}</div>
-
+                </div>
+                {brief.units.length > 1 && (
+                  <div className="p-field">
+                    <label>Précisez si besoin le rôle de chaque endroit</label>
+                    {brief.units.map((unit, i) => <div className="p-request-unit" key={i}><span className="p-input" style={{ display: 'flex', alignItems: 'center' }}>{unit.label}</span><select className="p-select" aria-label={`Situation de ${unit.label}`} value={unit.purpose} onChange={e => patchBrief({ units: brief.units.map((u, j) => j === i ? { ...u, purpose: e.target.value as typeof u.purpose } : u) })}>{Object.entries(REQUEST_LOCATIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><button type="button" className="p-btn-line" aria-label={`Retirer ${unit.label}`} onClick={() => patchBrief({ units: brief.units.filter((_, j) => j !== i) })}><X size={16}/></button></div>)}
+                  </div>
+                )}
+                {!brief.units.length && <p className="p-request-empty">Vous ne savez pas exactement ? Continuez, nous le verrons sur place.</p>}
               </>
             )}
 
             {step === 3 && (
               <>
-                <div className="p-request-section-head"><h2>Personnes à joindre</h2><button className="p-btn-line" onClick={() => patchBrief({ contacts: [...brief.contacts, { name: '', phone: '', phone2: '', email: '', role: 'unknown', unitLabel: '' }] })}><Plus size={16}/> Ajouter une personne</button></div>
-                <p className="p-note">Choisissez une personne connue ou renseignez un nouvel interlocuteur. Les nouvelles coordonnées seront vérifiées par JJD.</p>
-                {brief.contacts.map((c, i) => <section className="p-request-person" key={i}>
-                  <div className="p-request-section-head"><strong>Contact {i + 1}</strong><button className="p-btn-line" onClick={() => patchBrief({ contacts: brief.contacts.filter((_, j) => j !== i) })}>Retirer</button></div>
-                  {!!context.contacts.length && <div className="p-field"><label htmlFor={`person-known-${i}`}>Personne connue de l’immeuble</label><select id={`person-known-${i}`} className="p-select" value={c.contactId ?? ''} onChange={e => { const person = context.contacts.find(p => p.id === e.target.value); patchContact(i, person ? { contactId: person.id, name: person.name, phone: person.phone, email: person.email } : { contactId: null }); }}><option value="">Nouvelle personne / coordonnées à confirmer</option>{context.contacts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
-                  {c.contactId ? <p className="p-request-empty"><strong>{c.name}</strong><br/>{[c.phone,c.email].filter(Boolean).join(' · ') || 'Coordonnées à confirmer'}<br/><span>Pour communiquer des coordonnées différentes, choisissez « Nouvelle personne / coordonnées à confirmer ».</span></p> : <div className="p-field-2col"><div className="p-field"><label htmlFor={`person-name-${i}`}>Nom</label><input id={`person-name-${i}`} className="p-input" value={c.name} onChange={e => patchContact(i, { name: e.target.value })}/></div><div className="p-field"><label htmlFor={`person-phone-${i}`}>Téléphone</label><input id={`person-phone-${i}`} type="tel" className="p-input" value={c.phone} onChange={e => patchContact(i, { phone: e.target.value })}/></div><div className="p-field"><label htmlFor={`person-email-${i}`}>E-mail</label><input id={`person-email-${i}`} type="email" className="p-input" value={c.email} onChange={e => patchContact(i, { email: e.target.value })}/></div></div>}
-                  <div className="p-field-2col"><div className="p-field"><label htmlFor={`person-role-${i}`}>Rôle</label><select id={`person-role-${i}`} className="p-select" value={c.role} onChange={e => patchContact(i, { role: e.target.value as typeof c.role })}>{Object.entries(REQUEST_ROLES).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div><div className="p-field"><label htmlFor={`person-lot-${i}`}>Appartement / lot</label><input id={`person-lot-${i}`} className="p-input" value={c.unitLabel} onChange={e => patchContact(i, { unitLabel: e.target.value })} placeholder="D02, D03…"/></div><div className="p-field"><label htmlFor={`person-phone2-${i}`}>Autre téléphone (facultatif)</label><input id={`person-phone2-${i}`} type="tel" className="p-input" value={c.phone2} onChange={e => patchContact(i, { phone2: e.target.value })}/></div></div>
-                </section>)}
-                {!brief.contacts.length && <p className="p-request-empty">Vous pouvez transmettre la demande sans contact sur place. JJD vous recontactera pour organiser l’accès.</p>}
+                <h2 className="p-req-q">C’est urgent ?</h2>
+                <div className="p-urg-grid" role="radiogroup" aria-label="Urgence">
+                  {URGENCIES.map((u) => (
+                    <button key={u.key} type="button" role="radio" aria-checked={f.urgency === u.key} className={`p-urg ${u.key}${f.urgency === u.key ? ' on' : ''}`} onClick={() => setF({ ...f, urgency: u.key })}>
+                      <b>{u.label}</b>
+                      <span>{u.hint}</span>
+                    </button>
+                  ))}
+                </div>
+                {f.urgency === 'urgent' && <p className="p-banner warn" style={{ marginTop: '0.6rem' }}><AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} /> <span>Dégât des eaux ou danger en cours : envoyez la demande, puis appelez-nous pour que nous intervenions au plus vite.</span></p>}
+
+                <h2 className="p-req-q" style={{ marginTop: '1.2rem' }}>Comment entrer ?</h2>
                 <div className="p-field">
-                  <label htmlFor="dem-access">Consignes d’accès</label>
-                  <textarea id="dem-access" className="p-textarea" rows={3} value={f.accessNotes} onChange={(e) => setF({ ...f, accessNotes: e.target.value })} placeholder="Code, clé chez le concierge, étage…" />
+                  <label htmlFor="dem-access">Accès</label>
+                  <textarea id="dem-access" className="p-textarea" rows={2} value={f.accessNotes} onChange={(e) => setF({ ...f, accessNotes: e.target.value })} placeholder="ex. Code de la porte, clé chez le concierge, badge…" />
                 </div>
                 <div className="p-field">
-                  <label htmlFor="dem-visit">Préférence de passage</label>
+                  <label htmlFor="dem-visit">Quand passer ?</label>
                   <input id="dem-visit" className="p-input" value={f.visitPreference} onChange={(e) => setF({ ...f, visitPreference: e.target.value })} placeholder="ex. Matinée, après 17h, peu importe…" />
                 </div>
+
+                <div className="p-request-section-head"><h2>Qui contacter sur place ? <span style={{ fontWeight: 500, fontSize: '0.85rem', color: 'var(--p-ink-3)' }}>— facultatif</span></h2><button type="button" className="p-btn-line" onClick={() => patchBrief({ contacts: [...brief.contacts, { name: '', phone: '', phone2: '', email: '', role: 'unknown', unitLabel: '' }] })}><Plus size={16}/> Ajouter une personne</button></div>
+                {brief.contacts.map((c, i) => <section className="p-request-person" key={i}>
+                  <div className="p-request-section-head"><strong>Personne {i + 1}</strong><button type="button" className="p-btn-line" onClick={() => patchBrief({ contacts: brief.contacts.filter((_, j) => j !== i) })}>Retirer</button></div>
+                  {!!context.contacts.length && <div className="p-field"><label htmlFor={`person-known-${i}`}>Personne connue de l’immeuble</label><select id={`person-known-${i}`} className="p-select" value={c.contactId ?? ''} onChange={e => { const person = context.contacts.find(p => p.id === e.target.value); patchContact(i, person ? { contactId: person.id, name: person.name, phone: person.phone, email: person.email } : { contactId: null }); }}><option value="">Nouvelle personne / coordonnées à confirmer</option>{context.contacts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
+                  {c.contactId ? <p className="p-request-empty"><strong>{c.name}</strong><br/>{[c.phone,c.email].filter(Boolean).join(' · ') || 'Coordonnées à confirmer'}<br/><span>Pour communiquer des coordonnées différentes, choisissez « Nouvelle personne / coordonnées à confirmer ».</span></p> : <div className="p-field-2col"><div className="p-field"><label htmlFor={`person-name-${i}`}>Nom</label><input id={`person-name-${i}`} className="p-input" value={c.name} onChange={e => patchContact(i, { name: e.target.value })}/></div><div className="p-field"><label htmlFor={`person-phone-${i}`}>Téléphone</label><input id={`person-phone-${i}`} type="tel" className="p-input" value={c.phone} onChange={e => patchContact(i, { phone: e.target.value })}/></div><div className="p-field"><label htmlFor={`person-email-${i}`}>E-mail</label><input id={`person-email-${i}`} type="email" className="p-input" value={c.email} onChange={e => patchContact(i, { email: e.target.value })}/></div></div>}
+                  <div className="p-field-2col"><div className="p-field"><label htmlFor={`person-role-${i}`}>Rôle</label><select id={`person-role-${i}`} className="p-select" value={c.role} onChange={e => patchContact(i, { role: e.target.value as typeof c.role })}>{Object.entries(REQUEST_ROLES).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div><div className="p-field"><label htmlFor={`person-lot-${i}`}>Appartement / lot</label><input id={`person-lot-${i}`} className="p-input" value={c.unitLabel} onChange={e => patchContact(i, { unitLabel: e.target.value })} placeholder="App 3B…"/></div><div className="p-field"><label htmlFor={`person-phone2-${i}`}>Autre téléphone (facultatif)</label><input id={`person-phone2-${i}`} type="tel" className="p-input" value={c.phone2} onChange={e => patchContact(i, { phone2: e.target.value })}/></div></div>
+                </section>)}
+                {!brief.contacts.length && <p className="p-request-empty">Personne à prévenir ? Continuez : nous vous recontactons pour organiser l’accès.</p>}
               </>
             )}
 
             {step === 4 && (
               <>
                 <div style={{ margin: '0.5rem 0 0' }}>
-                  {selectedBuilding && <div className="p-recap-row"><span className="k">Immeuble</span><span className="v">{selectedBuilding.name}</span>{edit(1)}</div>}
-                  <div className="p-recap-row"><span className="k">Lot / zone</span><span className="v">{brief.units.map(u => u.label).join(', ') || 'À préciser'}</span>{edit(1)}</div>
-                  <div className="p-recap-row"><span className="k">Type</span><span className="v">{f.problemType ? `${TYPE_ICON[f.problemType]} ${INTERVENTION_PROBLEM_TYPE_LABEL[f.problemType]}` : '—'}</span>{edit(2)}</div>
-                  <div className="p-recap-row"><span className="k">Objet</span><span className="v">{f.title}</span>{edit(2)}</div>
-                  <div className="p-recap-row"><span className="k">Description</span><span className="v">{f.details || '—'}</span>{edit(2)}</div>
-                  <div className="p-recap-row"><span className="k">Urgence</span><span className="v">{urgencyLabel.label} — {urgencyLabel.hint.toLowerCase()}</span>{edit(2)}</div>
+                  <div className="p-recap-row"><span className="k">Demande</span><span className="v"><strong>{effectiveTitle}</strong></span>{edit(1)}</div>
+                  <div className="p-recap-row"><span className="k">Type</span><span className="v">{f.problemType ? `${TYPE_ICON[f.problemType]} ${INTERVENTION_PROBLEM_TYPE_LABEL[f.problemType]}` : '—'}</span>{edit(1)}</div>
+                  <div className="p-recap-row"><span className="k">Description</span><span className="v">{f.details || '—'}</span>{edit(1)}</div>
+                  {selectedBuilding && <div className="p-recap-row"><span className="k">Immeuble</span><span className="v">{selectedBuilding.name}</span>{edit(2)}</div>}
+                  <div className="p-recap-row"><span className="k">Endroit</span><span className="v">{zonesText || 'À préciser sur place'}</span>{edit(2)}</div>
+                  <div className="p-recap-row"><span className="k">Urgence</span><span className="v">{urgencyLabel.label} — {urgencyLabel.hint.toLowerCase()}</span>{edit(3)}</div>
                   <div className="p-recap-row">
                     <span className="k">Photos</span>
                     {photos.length > 0 ? (
@@ -394,7 +441,7 @@ function DemandeInner() {
                         ))}
                       </div>
                     ) : <span className="v">Aucune</span>}
-                    {edit(2)}
+                    {edit(1)}
                   </div>
 
                   <div className="p-recap-row"><span className="k">Accès</span><span className="v">{f.accessNotes || '—'}</span>{edit(3)}</div>

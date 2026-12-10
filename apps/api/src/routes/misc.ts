@@ -10,10 +10,36 @@ import { bureauDashboard } from '../lib/dashboard.js';
 import { scopeStore } from '../lib/entity-scope.js';
 
 export const dashboardRouter = Router();
+/**
+ * Le tableau de bord met 3-4 s à se calculer (rapprochements bancaires, prévisions, pointages…) et c'est la page d'accueil :
+ * on garde le dernier résultat et on le sert tout de suite, en le recalculant en arrière-plan s'il a plus d'une minute.
+ * Les chiffres ont donc au plus une à deux minutes de retard ; ?fresh=1 force le recalcul.
+ */
+type Dash = Awaited<ReturnType<typeof bureauDashboard>>;
+// une entrée par périmètre : un compte limité à une entité ne voit jamais les chiffres calculés pour un autre
+const dashCache = new Map<string, { at: number; data: Dash }>();
+const dashRunning = new Map<string, Promise<Dash>>();
+function refreshDashboard(key: string): Promise<Dash> {
+  let p = dashRunning.get(key);
+  if (!p) {
+    p = bureauDashboard()
+      .then((data) => { dashCache.set(key, { at: Date.now(), data }); return data; })
+      .finally(() => dashRunning.delete(key));
+    dashRunning.set(key, p);
+  }
+  return p;
+}
 dashboardRouter.get(
   '/',
   requireAuth(...OFFICE),
-  asyncHandler(async (_req, res) => res.json(await bureauDashboard())),
+  asyncHandler(async (req, res) => {
+    const key = JSON.stringify(scopeStore.getStore()?.entity ?? 'all');
+    const hit = dashCache.get(key);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (!hit || req.query.fresh === '1' || age > 10 * 60_000) return res.json(await refreshDashboard(key));
+    if (age > 60_000) void refreshDashboard(key).catch(() => {});
+    res.json(hit.data);
+  }),
 );
 
 export const metaRouter = Router();

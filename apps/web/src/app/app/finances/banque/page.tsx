@@ -303,7 +303,7 @@ function BanqueInner() {
             </div>
             {ponto?.connected && ponto.accounts.some((a) => a.lastSyncAt) && (
               <div className="muted" style={{ fontSize: '0.8rem' }}>
-                Dernière synchro : {formatDateBE(ponto.accounts.map((a) => a.lastSyncAt).filter(Boolean).sort().at(-1) ?? null)}
+                Dernière synchro : {formatDateBE(ponto.accounts.map((a) => a.lastSyncAt).filter(Boolean).sort().slice(-1)[0] ?? null)}
               </div>
             )}
           </div>

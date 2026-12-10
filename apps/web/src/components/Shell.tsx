@@ -174,7 +174,7 @@ export function Shell({ children, navigationPaths }: { children: React.ReactNode
       if (event.key === 'Escape') setOpen(false);
       if (event.key !== 'Tab') return;
       const focusable = Array.from(navigationRef.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])') ?? []).filter(el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
-      const first = focusable[0], last = focusable.at(-1);
+      const first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };

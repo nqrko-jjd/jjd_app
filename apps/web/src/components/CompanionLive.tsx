@@ -1,4 +1,5 @@
 'use client';
+import { uuid } from '@/lib/uuid';
 import { tr } from '@/lib/ui-language';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowUp,ChevronLeft,MessageCircle,Mic,Phone,PhoneOff,Plus,Square,Volume2,VolumeX} from 'lucide-react';
@@ -82,7 +83,7 @@ export default function CompanionLive({embedded=false,initialQuota}:{embedded?:b
   if(sending.current||(!retry&&!overrideText&&!input.trim()))return;sending.current=true;setBusy(true);setError('');
   const text=overrideText??input.trim();
   const messages=retry&&pending.current?pending.current.messages:[...turns,{role:'user' as const,content:text}];
-  const payload=retry&&pending.current?pending.current:{requestId:crypto.randomUUID(),messages};pending.current=payload;
+  const payload=retry&&pending.current?pending.current:{requestId:uuid(),messages};pending.current=payload;
   if(!retry){setTurns(messages);setInput('');}
   try{
    const r=await api<{reply:string;actions?:DraftAction[];quota:LiveQuota}>('/api/assistant/chat',{method:'POST',body:payload});

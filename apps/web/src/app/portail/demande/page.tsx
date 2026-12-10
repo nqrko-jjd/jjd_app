@@ -1,4 +1,5 @@
 'use client';
+import { uuid } from '@/lib/uuid';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -65,7 +66,7 @@ function DemandeInner() {
   const [context, setContext] = useState<RequestContext>({ units: [], contacts: [], worksites: [] });
   const [contextLoading, setContextLoading] = useState(false);
   const [buildingError, setBuildingError] = useState('');
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey] = useState(() => uuid());
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);

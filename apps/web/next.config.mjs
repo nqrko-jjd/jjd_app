@@ -7,7 +7,9 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ['@jjd/shared'],
+  // écrans interactifs / vieilles tablettes (Chrome 75 sur la ViewSonic) : ces paquets sont publiés en JS récent (?. ??),
+  // on les ramène à la cible de Next (Chrome 64) sinon la page plante au chargement.
+  transpilePackages: ['@jjd/shared', 'next-intl', 'use-intl', 'zod', 'intl-messageformat', '@formatjs/icu-messageformat-parser', '@formatjs/icu-skeleton-parser', '@formatjs/fast-memoize', '@formatjs/intl-localematcher'],
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   allowedDevOrigins: ['192.168.1.27', '*.trycloudflare.com', '*.loca.lt'],

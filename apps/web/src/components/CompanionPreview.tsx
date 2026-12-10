@@ -1,4 +1,5 @@
 'use client';
+import { uuid } from '@/lib/uuid';
 import { tr, dateLocale } from '@/lib/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -16,7 +17,7 @@ type Proposal = { kind: Kind; title: string; detail: string; accepted: boolean; 
 type Message = { id: string; role: 'user' | 'assistant'; text: string; time: string; files?: string[]; proposal?: Proposal };
 type Chat = { id: string; title: string; messages: Message[] };
 const time = () => new Date().toLocaleTimeString(dateLocale(),{hour:'2-digit',minute:'2-digit'});
-const uid = () => crypto.randomUUID();
+const uid = () => uuid();
 const suggestions:Record<Profile,{title:string;sub:string;prompt:string}[]>={
  Julien:[{title:'Une visite → un devis',sub:'Vidéo, photos et explications du chantier',prompt:'Prépare un brouillon de devis à partir de ma visite.'},{title:'Les points à contrôler',sub:'Préparer le contrôle qualité',prompt:'Quels points vérifier avant la réception ?'},{title:'Relire avant validation',sub:'Prix, précisions et éléments manquants',prompt:'Quels éléments vérifier avant de valider ce devis ?'}],
  David:[{title:'Comprendre la rentabilité',sub:'Heures, achats et montant vendu',prompt:'Explique comment lire la rentabilité de ce chantier.'},{title:'Les priorités financières',sub:'Impayés et travaux à facturer',prompt:'Quels indicateurs financiers consulter en priorité ?'},{title:'Préparer une intervention',sub:'Une proposition à relire ensemble',prompt:'Prépare une fiche intervention pour une fuite.'}],

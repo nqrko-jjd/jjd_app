@@ -1,4 +1,5 @@
 'use client';
+import { uuid } from '@/lib/uuid';
 import { tr } from '@/lib/ui-language';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
@@ -35,7 +36,7 @@ function DayClock({ onChange }: { onChange: () => void }) {
   async function go(path: 'start' | 'stop') {
     setBusy(true); setErr('');
     try {
-      await api(`/api/timesheet/timer/${path}`, { method: 'POST', body: path === 'start' ? { operationId: crypto.randomUUID(), task: 'Commercial' } : { endedAt: new Date().toISOString() } });
+      await api(`/api/timesheet/timer/${path}`, { method: 'POST', body: path === 'start' ? { operationId: uuid(), task: 'Commercial' } : { endedAt: new Date().toISOString() } });
       reload(); onChange();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }

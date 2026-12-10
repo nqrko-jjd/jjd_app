@@ -2895,20 +2895,23 @@ tr.clickable:hover td { background: var(--surface-2); }
 .crm-board .kanban-card.dragging { opacity: 0.45; cursor: grabbing; }
 .crm-board .kanban-col.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }
 
-/* Météo du planning (pastille par jour) */
-.wx-badge { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: 999px; padding: 0.05rem 0.4rem 0.05rem 0.25rem; line-height: 1.4; }
-.wx-badge .wx-icon { font-size: 1.45rem; line-height: 1; }
-.wx-badge .wx-temp { font-size: 0.8rem; font-weight: 600; color: var(--ink); }
-.wx-badge.warn .wx-temp { color: inherit; }
-.wx-badge .wx-rain { color: var(--ink-3); }
+/* Météo du planning (pastille par jour) : grand picto au-dessus de la température */
+.wx-badge { display: inline-flex; flex-direction: column; align-items: center; gap: 0.15rem; font-size: 0.72rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: 12px; padding: 0.3rem 0.55rem; line-height: 1.25; text-align: center; }
+.wx-badge .wx-icon { font-size: 2.6rem; line-height: 1; }
+.wx-badge .wx-temp { font-size: 0.85rem; font-weight: 700; color: var(--ink); }
+.wx-badge .wx-rain { color: var(--ink-3); font-size: 0.72rem; }
 .wx-badge.warn { background: var(--warn-soft); color: var(--warn); }
-.wx-badge.warn .wx-rain { color: inherit; }
-.plan-grid thead th button .wx-badge { display: flex; width: fit-content; margin: 0.25rem 0 0 -0.25rem; }
-.plan-grid thead th button .wx-badge span { display: inline; margin: 0; font-size: inherit; color: inherit; }
-.plan-month-daynum { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; }
-.plan-month-daynum .wx-badge { font-weight: 400; padding-right: 0.3rem; }
-.plan-month-daynum .wx-badge .wx-icon { font-size: 1.25rem; }
-.plan-list-date .wx-badge .wx-icon { font-size: 1.3rem; }
-.agenda-day header .wx-badge { align-self: flex-start; margin-left: -0.25rem; }
+.wx-badge.warn .wx-temp, .wx-badge.warn .wx-rain { color: inherit; }
+.plan-grid thead th button .wx-badge { display: flex; width: fit-content; margin: 0.35rem 0 0.1rem -0.3rem; }
+.plan-grid thead th button .wx-badge span { display: block; margin: 0; }
+.plan-grid thead th button .wx-badge .wx-temp { font-size: 0.85rem; color: var(--ink); }
+.plan-grid thead th button .wx-badge.warn .wx-temp { color: inherit; }
+.plan-grid thead th button .wx-badge .wx-rain { font-size: 0.72rem; color: var(--ink-3); }
+.plan-grid thead th button .wx-badge.warn .wx-rain { color: inherit; }
+.agenda-day header .wx-badge { align-self: flex-start; margin: 0.2rem 0 0 -0.3rem; }
+.plan-month-daynum { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.3rem; }
+.plan-month-daynum .wx-badge { padding: 0.15rem 0.35rem; font-weight: 400; }
+.plan-month-daynum .wx-badge .wx-icon { font-size: 1.9rem; }
 .plan-list-date .wx-badge { align-self: center; }
-.agenda-day header .wx-badge .wx-icon, .plan-grid thead th button .wx-badge .wx-icon { font-size: 1.8rem; }
+.plan-list-date .wx-badge .wx-icon { font-size: 2rem; }
+@media (max-width: 900px) { .agenda-day header .wx-badge { margin: 0 0 0 auto; } .plan-month-daynum .wx-badge .wx-icon { font-size: 1.4rem; } .plan-month-daynum .wx-badge .wx-temp { font-size: 0.7rem; } }

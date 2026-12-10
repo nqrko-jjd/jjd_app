@@ -51,8 +51,8 @@ export function WeatherBadge({ w, detail = false }: { w?: DayWeather; detail?: b
   const temp = w.tmin !== null && w.tmax !== null ? `${Math.round(w.tmin)}°/${Math.round(w.tmax)}°` : '';
   const rain = (w.rain ?? 0) >= 1 ? ` · ${Math.round(w.rain!)} mm` : '';
   return (
-    <View accessibilityLabel={`${label} ${temp}${rain}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: warn.length ? T.warnSoft : 'transparent' }}>
-      <Text style={{ fontSize: 22, lineHeight: 26 }}>{icon}</Text>
+    <View accessibilityLabel={`${label} ${temp}${rain}`} style={{ alignItems: 'center', gap: 2, alignSelf: 'flex-start', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: warn.length ? T.warnSoft : 'transparent' }}>
+      <Text style={{ fontSize: detail ? 44 : 34, lineHeight: detail ? 50 : 40 }}>{icon}</Text>
       <Text style={{ fontSize: 13, fontWeight: '700', color: warn.length ? T.warn : T.ink2 }}>
         {temp}{rain}{detail && warn.length ? ` · ${warn.join(', ')}` : detail ? ` · ${label.toLowerCase()}` : ''}
       </Text>

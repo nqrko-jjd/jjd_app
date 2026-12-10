@@ -1,3 +1,4 @@
+import { clientErrorsRouter } from './routes/client-errors.js';
 import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
@@ -87,6 +88,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
+  app.use('/api/client-errors', clientErrorsRouter);
   app.use('/api/portal', portalRouter);
   app.use('/api/worksites/:worksiteId/thread', threadRouter);
   app.use('/api/worksites/:worksiteId/files', worksiteFilesRouter);

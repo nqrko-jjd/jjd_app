@@ -3,6 +3,7 @@ import { tr, dateLocale } from '@/lib/ui-language';
 import { Truck, Users, Plus, AlertTriangle } from 'lucide-react';
 import type { PlanningEv, PlanAbsence } from './planningTypes';
 import { vehicleLabel } from '@/lib/vehicle';
+import { DayWeatherBadge } from '@/lib/weather';
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const absKey = (iso: string) => { const d = new Date(iso); return dayKey(d); };
 export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) => k, onOpenAbsence, onOpen, onNew, onMove}: {
@@ -15,7 +16,7 @@ export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) 
       const key=dayKey(day);
       const entries=events.filter(e => new Date(e.startAt)<new Date(day.getFullYear(),day.getMonth(),day.getDate()+1) && new Date(e.endAt)>day).sort((a,b)=>a.startAt.localeCompare(b.startAt));
       return <section key={key} className={`agenda-day ${key===dayKey(new Date())?'is-today':''}`} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const ev=events.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(ev)onMove(ev,key);}}>
-        <header><span>{day.toLocaleDateString(dateLocale(),{weekday:'short'})}</span><strong>{day.getDate()}</strong><small>{entries.length} affectation{entries.length!==1?'s':''}</small></header>
+        <header><span>{day.toLocaleDateString(dateLocale(),{weekday:'short'})}</span><strong>{day.getDate()}</strong><small>{entries.length} affectation{entries.length!==1?'s':''}</small><DayWeatherBadge day={key}/></header>
         {/* congés / formations du jour : en tête de colonne, avant les chantiers */}
         {absences.filter(a => key >= absKey(a.startsOn) && key <= absKey(a.endsOn)).map(a =>
           <button key={`abs-${a.id}`} type="button" className="agenda-absence" onClick={()=>onOpenAbsence?.(a)} title={a.note ?? undefined}>

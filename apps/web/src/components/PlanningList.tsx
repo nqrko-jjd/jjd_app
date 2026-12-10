@@ -1,4 +1,5 @@
 'use client';
+import { DayWeatherBadge } from '@/lib/weather';
 import { tr, dateLocale } from '@/lib/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import type { PlanningEv, PlanAbsence } from './planningTypes';
@@ -111,6 +112,7 @@ export function PlanningList({ days, events, absences, absenceLabel, busy, onOpe
           <div className="plan-list-date">
             <strong>{d.getDate()}</strong>
             <small>{d.toLocaleDateString(dateLocale(), { month: 'short', weekday: 'short' }).replace('.', '')}</small>
+            <DayWeatherBadge day={k} compact />
           </div>
           <div className="plan-list-rows">
             {evs.length === 0 && abs.length === 0 && <div className="plan-list-empty">Rien de prévu aujourd’hui</div>}

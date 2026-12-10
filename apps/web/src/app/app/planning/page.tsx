@@ -15,6 +15,7 @@ import { PlanningEventDetail } from '@/components/PlanningEventDetail';
 import { PlanningAbsenceModal } from '@/components/PlanningAbsenceModal';
 import { WORKSITE_STATUS_OPEN, WORKSITE_STATUS_LABEL, ABSENCE_KIND_LABEL, absenceLabel, PERSON_ROLE_LABEL, WORKFORCE_CATEGORY_LABEL, workforceCategory, isFieldWorker } from '@jjd/shared';
 import { Search, Truck, Wrench } from 'lucide-react';
+import { WeatherProvider, DayWeatherBadge } from '@/lib/weather';
 import type { PlanningEv, PlanAbsence, PlanVehicleRef } from '@/components/planningTypes';
 
 interface PersonRow { id: string; displayName: string | null; firstName: string; role: string; contractType?: string | null; specialties?: unknown; active: boolean; phone?: string | null }
@@ -420,7 +421,7 @@ export default function PlanningPage() {
   const trackedShort = new Date(`${trackedDay}T00:00:00`).toLocaleDateString(dateLocale(), { weekday: 'short', day: '2-digit' });
 
   return (
-    <>
+    <WeatherProvider>
       <PageHead
         eyebrow="Coordination du terrain"
         title="Planning & affectations"
@@ -587,7 +588,7 @@ export default function PlanningPage() {
                     if (moved) moveEventToDay(moved, ds);
                   }}
                 >
-                  <div className="plan-month-daynum">{isToday ? <span className="plan-month-today-dot">{d.getDate()}</span> : d.getDate()}</div>
+                  <div className="plan-month-daynum">{isToday ? <span className="plan-month-today-dot">{d.getDate()}</span> : d.getDate()}{!outside && <DayWeatherBadge day={ds} compact />}</div>
                   <div className="plan-month-events">
                     {shown.map((r) => {
                       if ('abs' in r) {
@@ -628,6 +629,7 @@ export default function PlanningPage() {
         </section>
       ) : view === 'day' ? (
         <section className="plan-board" style={{ padding: '1.2rem' }}>
+          <div style={{ marginBottom: '0.8rem' }}><DayWeatherBadge day={trackedDay} /></div>
           {(() => {
             const dayEvents = eventsFor(trackedDay, eventMatchesWorksiteFilters)
               .sort((a, b) => a.startAt.localeCompare(b.startAt));
@@ -653,6 +655,7 @@ export default function PlanningPage() {
                       <th key={ds} className={sameDate(ds, trackedDay) ? 'selected-day' : ''}>
                         <button type="button" onClick={() => selectTrackedDay(ds)}>
                           {d.toLocaleDateString(dateLocale(), { weekday: 'short', day: '2-digit', month: 'short' })}
+                          <DayWeatherBadge day={ds} />
                           <span>{affected}/{totalActive} affectés</span>
                         </button>
                       </th>
@@ -849,6 +852,6 @@ export default function PlanningPage() {
           </div>
         </div>
       )}
-    </>
+    </WeatherProvider>
   );
 }

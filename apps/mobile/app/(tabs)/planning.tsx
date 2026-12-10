@@ -8,6 +8,7 @@ import { useSession } from '@/lib/session';
 import { Card, Muted, Loading, EmptyState } from '@/lib/ui';
 import { T } from '@/lib/theme';
 import { tr, dateLocale } from '@/lib/i18n';
+import { useWeather, WeatherBadge } from '@/lib/weather';
 
 interface Ev {
   id: string; title: string | null; startAt: string; endAt: string; allDay: boolean; kind?: string;
@@ -49,6 +50,7 @@ export default function Planning() {
   const [items, setItems] = useState<Ev[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const weather = useWeather();
 
   // période à charger : la semaine de la date choisie, ou le mois entier (grille de 6 semaines) en vue Mois
   const range = useMemo(() => {
@@ -160,6 +162,7 @@ export default function Planning() {
         {view === 'jour' && (
           <>
             <Text style={s.dayHeading}>{DAY_LONG[(anchor.getDay() + 6) % 7]} {anchor.toLocaleDateString(dateLocale(), { day: '2-digit', month: 'long' })}</Text>
+            <WeatherBadge w={weather.get(dayStr(anchor))} detail />
             {dayEvents.length === 0 && <EmptyState title={tr("Journée disponible")} description={tr("Aucune affectation pour ce jour.")} icon="calendar" />}
             {staff && dayEvents.length === 0 && <Pressable accessibilityRole="button" onPress={newEvent} style={s.addEmpty}><Feather name="plus" size={18} color="#fff" /><Text style={{ color: '#fff', fontWeight: '800' }}>Ajouter une intervention ou un rendez-vous</Text></Pressable>}
             {dayEvents.map((e) => <EventCard key={e.id} e={e} onPress={() => open(e)} />)}
@@ -173,7 +176,10 @@ export default function Planning() {
             <View key={i} style={{ gap: 8 }}>
               <Pressable accessibilityRole="button" onPress={() => { setAnchor(date); setView('jour'); }} style={s.weekHead}>
                 <Text style={[s.dayHeading, sameDay(date, today) && { color: T.primary }]}>{DAY_LONG[i]} {date.getDate()} {MONTHS[date.getMonth()].toLowerCase()}</Text>
-                <Text style={s.weekCount}>{list.length ? `${list.length} intervention${list.length > 1 ? 's' : ''}` : 'Libre'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <WeatherBadge w={weather.get(dayStr(date))} />
+                  <Text style={s.weekCount}>{list.length ? `${list.length} intervention${list.length > 1 ? 's' : ''}` : 'Libre'}</Text>
+                </View>
               </Pressable>
               {list.map((e) => <EventCard key={e.id} e={e} compact onPress={() => open(e)} />)}
             </View>

@@ -20,6 +20,7 @@ import { vehicleCostBreakdown } from '../lib/vehicle-cost.js';
 import { storeFile, UPLOADS_DIR } from '../lib/media.js';
 import { syncFineDebt, dropFineDebt } from '../lib/fine-debt.js';
 import { extractFine } from '../lib/fine-extract.js';
+import { planningWeather } from '../lib/weather.js';
 
 const docUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -97,6 +98,15 @@ async function syncGroup(worksiteId: string, day: string): Promise<string | null
   if (gid && gid !== primary.googleEventId) await prisma.planningEvent.update({ where: { id: primary.id }, data: { googleEventId: gid } });
   return gid;
 }
+
+/** Météo jour par jour pour l'en-tête du planning (zone Bruxelles / Brabant wallon). */
+planningRouter.get(
+  '/weather',
+  requireAuth(...STAFF, SALES),
+  asyncHandler(async (_req, res) => {
+    res.json({ days: await planningWeather() });
+  }),
+);
 
 planningRouter.get(
   '/',

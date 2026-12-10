@@ -2894,3 +2894,16 @@ tr.clickable:hover td { background: var(--surface-2); }
 .crm-board .kanban-card[draggable="true"] { cursor: grab; }
 .crm-board .kanban-card.dragging { opacity: 0.45; cursor: grabbing; }
 .crm-board .kanban-col.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }
+
+/* Météo du planning (pastille par jour) */
+.wx-badge { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: 999px; padding: 0.05rem 0.4rem 0.05rem 0.25rem; line-height: 1.4; }
+.wx-badge .wx-icon { font-size: 0.9rem; line-height: 1; }
+.wx-badge .wx-rain { color: var(--ink-3); }
+.wx-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.wx-badge.warn .wx-rain { color: inherit; }
+.plan-grid thead th button .wx-badge { display: flex; width: fit-content; margin: 0.25rem 0 0 -0.25rem; }
+.plan-grid thead th button .wx-badge span { display: inline; margin: 0; font-size: inherit; color: inherit; }
+.plan-month-daynum { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; }
+.plan-month-daynum .wx-badge { font-weight: 400; padding-right: 0.3rem; }
+.agenda-day header .wx-badge { align-self: flex-start; margin-left: -0.25rem; }
+.plan-list-date .wx-badge { align-self: center; }

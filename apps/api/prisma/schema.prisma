@@ -541,7 +541,7 @@ model CrmOpportunity {
   portalRequestKey String? @unique
   id             String    @id @default(cuid())
   title          String
-  stage          String    @default("new") // new | to_qualify | visit_scheduled | quote_sent | follow_up | won | lost
+  stage          String    @default("to_prospect") // voir CRM_STAGES (packages/shared) : to_prospect … first_job | won | follow_later | lost | archived
   contactId      String?
   contact        Contact?  @relation("CrmOpportunityContact", fields: [contactId], references: [id])
   acpId          String?

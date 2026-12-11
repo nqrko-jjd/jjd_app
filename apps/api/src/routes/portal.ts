@@ -353,7 +353,7 @@ portalRouter.get(
         include: { worksite: { select: { id: true, ref: true, title: true, acp: { select: { name: true } } } } },
       }) : Promise.resolve([]),
       u.syndicId || u.promoterId ? prisma.crmOpportunity.findMany({
-        where: { source: 'portail', stage: 'new', worksiteId: null, acpId: { in: (await prisma.contact.findMany({ where: buildingScope(u), select: { id: true } })).map((b) => b.id) } },
+        where: { source: 'portail', stage: 'to_prospect', worksiteId: null, acpId: { in: (await prisma.contact.findMany({ where: buildingScope(u), select: { id: true } })).map((b) => b.id) } },
         orderBy: { createdAt: 'desc' }, take: 5, include: { acp: { select: { name: true } } },
       }) : Promise.resolve([]),
       // tous les passages planifiés des chantiers ouverts : prochain passage + avancement réel
@@ -1114,7 +1114,7 @@ portalRouter.get('/requests', requirePortal, asyncHandler(async (req, res) => {
     const linked = (!!r.acpId && known.has(r.acpId)) || (!!u.contactId && r.contactId === u.contactId);
     return linked && !!(u.syndicId || u.promoterId);
   });
-  res.json({ items: visible.map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? (brief(r)?.newBuilding?.name || brief(r)?.newBuilding?.address || null), createdAt: r.createdAt, unit: r.unitLabel, worksiteId: r.worksite?.id ?? null, stage: r.worksite ? Math.max(2, clientStage(r.worksite.status)) : r.stage === 'new' ? 0 : r.stage === 'lost' ? -1 : 1, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
+  res.json({ items: visible.map(r => ({ id: r.id, title: r.title, reference: `INT-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`, building: r.acp?.name ?? (brief(r)?.newBuilding?.name || brief(r)?.newBuilding?.address || null), createdAt: r.createdAt, unit: r.unitLabel, worksiteId: r.worksite?.id ?? null, stage: r.worksite ? Math.max(2, clientStage(r.worksite.status)) : r.stage === 'to_prospect' ? 0 : r.stage === 'lost' ? -1 : 1, statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'to_prospect' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude' })) });
 }));
 
 portalRouter.post('/requests/attachments', requirePortal, upload.single('file'), asyncHandler(async (req, res) => {
@@ -1195,7 +1195,7 @@ portalRouter.post(
         title: input.title,
         portalRequestKey: key,
         requestBrief: input.requestBrief ? { ...input.requestBrief, requesterId: u.id } : { requesterId: u.id },
-        stage: 'new',
+        stage: 'to_prospect',
         contactId: u.contactId,
         acpId: input.buildingId ?? null,
         source: 'portail',
@@ -1266,7 +1266,7 @@ portalRouter.get('/sav', requirePortal, asyncHandler(async (req, res) => {
       id: r.id, reference: `SAV-${r.createdAt.getFullYear()}-${r.id.slice(-5).toUpperCase()}`,
       worksiteId: brief.sav.worksiteId, ref: brief.sav.ref, title: brief.sav.title,
       description: r.note ?? '', createdAt: r.createdAt,
-      statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'new' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude',
+      statusLabel: r.worksiteId ? 'Intervention créée' : r.stage === 'to_prospect' ? 'Reçue · à examiner' : r.stage === 'lost' ? 'Clôturée' : 'En cours d’étude',
     }];
   });
   res.json({
@@ -1305,7 +1305,7 @@ portalRouter.post('/worksites/:id/sav', requirePortal, asyncHandler(async (req, 
       title: `SAV ${w.ref} · ${w.title}`,
       portalRequestKey: key,
       requestBrief: { ...requestBriefInput.parse({}), sav: { worksiteId: w.id, ref: w.ref, title: w.title }, requesterId: u.id },
-      stage: 'new',
+      stage: 'to_prospect',
       contactId: u.contactId,
       acpId: w.acpId,
       source: 'portail',

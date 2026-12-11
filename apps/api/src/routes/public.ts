@@ -54,7 +54,7 @@ publicRouter.post(
     const opp = await prisma.crmOpportunity.create({
       data: {
         title: title.slice(0, 180),
-        stage: 'new',
+        stage: 'to_prospect',
         source: 'site',
         nextActionOn: new Date(),
         note: noteLines.join('\n'),

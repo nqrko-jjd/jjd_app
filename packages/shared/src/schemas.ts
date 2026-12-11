@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   PERSON_ROLES, ENTITIES, WORKSITE_STATUSES, WORKSITE_PRIORITIES, WORKSITE_SCOPES, WORKSITE_BILLING_MODES,
   WORKSITE_REQUEST_KINDS, WORKSITE_BILLING_CADENCES, WORKSITE_CONTACT_ROLES, WORKSITE_CONTACT_FOR,
-  CRM_STAGES, CRM_LOST_REASONS, CRM_CLIENT_TYPES, CRM_ACTIVITY_KINDS, CRM_ARCHIVE_REASONS, INTERVENTION_PROBLEM_TYPES,
+  CRM_STAGES, CRM_LEGACY_STAGE, CRM_LOST_REASONS, CRM_CLIENT_TYPES, CRM_ACTIVITY_KINDS, CRM_ARCHIVE_REASONS, INTERVENTION_PROBLEM_TYPES,
   CONTACT_TYPES, CLIENT_KINDS, WORKER_CONTRACT_TYPES, LEGAL_DOC_TYPES, VEHICLE_DOC_TYPES,
   BUILDING_CONTACT_ROLES, OCCUPANT_KINDS, VEHICLE_STATUSES, ADJUSTMENT_TYPES,
   PLANNING_EVENT_STATUSES, PLANNING_EVENT_KINDS, ABSENCE_KINDS, ABSENCE_PARTS,
@@ -195,9 +195,12 @@ export const personAdjustmentInput = z.object({
   note: z.string().trim().nullish(),
 });
 
+/** Étape d'affaire ; une ancienne clé (appli pas encore mise à jour) est convertie. */
+const crmStage = z.preprocess((v) => (typeof v === 'string' && CRM_LEGACY_STAGE[v]) || v, z.enum(CRM_STAGES));
+
 export const crmOpportunityInput = z.object({
   title: nonEmpty,
-  stage: z.enum(CRM_STAGES).default('new'),
+  stage: crmStage.default('to_prospect'),
   contactId: z.string().nullish(),
   acpId: z.string().nullish(),
   worksiteId: z.string().nullish(),
@@ -225,7 +228,7 @@ export const crmActivityInput = z.object({
   // en notant l'échange, on fixe la suite : prochaine action (et l'étape si elle avance)
   nextActionOn: z.coerce.date().nullish(),
   nextActionNote: z.string().trim().max(300).nullish(),
-  stage: z.enum(CRM_STAGES).nullish(),
+  stage: crmStage.nullish(),
 });
 
 export const crmArchiveInput = z.object({ reason: z.enum(CRM_ARCHIVE_REASONS), note: z.string().trim().max(500).nullish() });

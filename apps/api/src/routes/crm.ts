@@ -3,7 +3,8 @@ import multer from 'multer';
 import { z } from 'zod';
 import { normalizeName } from '@jjd/shared';
 import { storeImage } from '../lib/media.js';
-import { crmOpportunityInput, crmActivityInput, crmArchiveInput, CRM_OPEN_STAGES } from '@jjd/shared';
+import { crmOpportunityInput, crmActivityInput, crmArchiveInput, CRM_OPEN_STAGES, CRM_STAGES } from '@jjd/shared';
+import { crmStageSettings, saveCrmStageSettings } from '../lib/crm-stages.js';
 import { prisma, nextWorksiteRef } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
@@ -39,12 +40,28 @@ crmRouter.get(
       orderBy: [{ nextActionOn: 'asc' }, { updatedAt: 'desc' }],
       include: cardInclude,
     });
-    const columns = CRM_OPEN_STAGES.map((stage) => ({ stage, items: opps.filter((o) => o.stage === stage) }));
+    const stages = await crmStageSettings();
+    const hidden = new Set(stages.filter((x) => x.hidden).map((x) => x.key));
+    const columns = CRM_OPEN_STAGES.filter((stage) => !hidden.has(stage) || opps.some((o) => o.stage === stage))
+      .map((stage) => ({ stage, label: stages.find((x) => x.key === stage)!.label, items: opps.filter((o) => o.stage === stage) }));
     const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 999);
     const today = opps.filter((o) => o.nextActionOn && o.nextActionOn <= endOfToday).sort((a, b) => a.nextActionOn!.getTime() - b.nextActionOn!.getTime());
     // sans prochaine action : une affaire oubliée
     const noAction = opps.filter((o) => !o.nextActionOn).length;
-    res.json({ columns, today, noAction });
+    res.json({ columns, today, noAction, stages });
+  }),
+);
+
+/** Étapes de la pipeline (libellés et masquage réglés par la direction). */
+crmRouter.get('/stages', requireAuth(...STAFF, SALES), asyncHandler(async (_req, res) => res.json({ stages: await crmStageSettings() })));
+crmRouter.put(
+  '/stages',
+  requireAuth('admin'),
+  asyncHandler(async (req, res) => {
+    const body = z.object({ stages: z.array(z.object({ key: z.enum(CRM_STAGES), label: z.string().max(60).nullish(), hidden: z.boolean().optional() })) }).parse(req.body);
+    const stages = await saveCrmStageSettings(body.stages);
+    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'crm_stages_updated', entity: 'setting', meta: { stages } } }).catch(() => {});
+    res.json({ stages });
   }),
 );
 
@@ -129,8 +146,11 @@ crmRouter.post(
     const activity = await prisma.crmActivity.create({
       data: { opportunityId: opp.id, kind: d.kind, note: d.note || null, at, authorId: req.user!.id, authorName: await authorName(req.user!.id) },
     });
-    // un nouveau lead qu'on vient d'appeler passe « Contacté » de lui-même ; la prochaine action remplace l'ancienne
-    const stage = d.stage ?? (opp.stage === 'new' && ['call', 'email', 'sms', 'meeting', 'visit'].includes(d.kind) ? 'contacted' : undefined);
+    // une affaire « à prospecter » qu'on vient d'appeler passe « Premier contact effectué » d'elle-même ; un rendez-vous noté
+    // sur une affaire qui l'attendait la passe « Rendez-vous effectué » ; la prochaine action remplace l'ancienne
+    const stage = d.stage
+      ?? (opp.stage === 'to_prospect' && ['call', 'email', 'sms', 'meeting', 'visit'].includes(d.kind) ? 'first_contact'
+        : opp.stage === 'meeting_planned' && ['meeting', 'visit'].includes(d.kind) ? 'meeting_done' : undefined);
     await prisma.crmOpportunity.update({
       where: { id: opp.id },
       data: {
@@ -195,7 +215,7 @@ crmRouter.post(
     if (cur.stage === 'won' && cur.worksiteId) throw new HttpError(409, 'Cette affaire est devenue un chantier : elle se suit maintenant depuis le chantier.');
     const opp = await prisma.crmOpportunity.update({
       where: { id: req.params.id },
-      data: { stage: 'contacted', archivedReason: null, archivedNote: null, archivedAt: null, lostReason: null },
+      data: { stage: 'first_contact', archivedReason: null, archivedNote: null, archivedAt: null, lostReason: null },
     });
     res.json({ opportunity: opp });
   }),
@@ -235,7 +255,7 @@ crmRouter.post(
     }
     await prisma.crmOpportunity.update({
       where: { id: opp.id },
-      data: { worksiteId, ...(['new', 'contacted', 'visit_scheduled'].includes(opp.stage) ? { stage: 'quote_todo' } : {}) },
+      data: { worksiteId, ...(['to_prospect', 'first_contact', 'awaiting_reply', 'interested', 'meeting_planned'].includes(opp.stage) ? { stage: 'meeting_done' } : {}) },
     });
     res.status(201).json({ worksiteId });
   }),
@@ -251,7 +271,8 @@ crmRouter.post(
     if (opp.worksiteId) {
       // chantier déjà créé (devis préparé depuis l'affaire) : on le fait passer « à planifier »
       const ws = await prisma.worksite.update({ where: { id: opp.worksiteId }, data: { status: 'to_plan' } });
-      await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'won' } });
+      // devis accepté, intervention à planifier : « Première intervention à réaliser » (passe « Client acquis » dès qu'elle démarre)
+      await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'first_job' } });
       await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'crm_win', entity: 'worksite', entityId: ws.id } });
       res.status(201).json({ worksite: ws });
       return;
@@ -271,7 +292,7 @@ crmRouter.post(
     });
     await prisma.crmOpportunity.update({
       where: { id: opp.id },
-      data: { stage: 'won', worksiteId: ws.id },
+      data: { stage: 'first_job', worksiteId: ws.id },
     });
     await prisma.auditLog.create({
       data: { actorId: req.user!.id, action: 'crm_win', entity: 'worksite', entityId: ws.id },

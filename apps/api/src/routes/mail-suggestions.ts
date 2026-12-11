@@ -141,7 +141,7 @@ mailSuggestionsRouter.post(
       const opp = await prisma.crmOpportunity.create({
         data: {
           title,
-          stage: 'new',
+          stage: 'to_prospect',
           worksiteId: leadWorksiteId,
           source: 'email-ia',
           contactId: contact?.id ?? null,

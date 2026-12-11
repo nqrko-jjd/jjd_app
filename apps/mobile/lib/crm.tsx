@@ -8,11 +8,16 @@ import { apiGet } from '@/lib/api';
 import { Loading, eur, dateBE, ScreenHeader } from '@/lib/ui';
 import { T } from '@/lib/theme';
 // (copie des libellés de packages/shared/enums.ts : l'appli n'embarque pas ce paquet)
-export const CRM_OPEN_STAGES = ['new', 'contacted', 'visit_scheduled', 'quote_todo', 'quote_sent', 'negotiation'] as const;
+export const CRM_OPEN_STAGES = ['to_prospect', 'first_contact', 'awaiting_reply', 'interested', 'meeting_planned', 'meeting_done', 'offer_sent', 'first_job', 'follow_later'] as const;
 export const CRM_STAGE_LABEL: Record<string, string> = {
-  new: 'Nouveau lead', contacted: 'Contacté', visit_scheduled: 'RDV / visite', quote_todo: 'Devis à faire', quote_sent: 'Devis envoyé',
-  negotiation: 'Négociation', won: 'Gagné', lost: 'Perdu', archived: 'Sans suite',
+  to_prospect: 'À prospecter', first_contact: 'Premier contact effectué', awaiting_reply: 'En attente de réponse', interested: 'Prospect intéressé',
+  meeting_planned: 'Rendez-vous planifié', meeting_done: 'Rendez-vous effectué', offer_sent: 'Offre envoyée', first_job: 'Première intervention à réaliser',
+  won: 'Client acquis', follow_later: 'À relancer plus tard', lost: 'Prospect perdu', archived: 'Sans suite',
 };
+/** Libellés réglés par la direction (réponse de /api/crm : `stages`), qui priment sur ceux ci-dessus. */
+export function setCrmStageLabels(stages: { key: string; label: string }[] | undefined) {
+  for (const x of stages ?? []) CRM_STAGE_LABEL[x.key] = x.label;
+}
 export const CRM_CLIENT_TYPE_LABEL: Record<string, string> = {
   particulier: 'Particulier', syndic: 'Syndic', conseil_copro: 'Conseil de copropriété', promoteur: 'Promoteur',
   architecte: 'Architecte / bureau d’études', entreprise: 'Entreprise', commerce: 'Commerce / horeca', public: 'Pouvoir public', autre: 'Autre',
@@ -51,14 +56,14 @@ export const callTo = (phone: string) => Linking.openURL(`tel:${phone.replace(/[
 
 export function Pipeline({ asTab }: { asTab?: boolean }) {
   const router = useRouter();
-  const [data, setData] = useState<{ columns: { stage: string; items: CrmCard[] }[]; today: CrmCard[]; noAction: number } | null>(null);
+  const [data, setData] = useState<{ columns: { stage: string; items: CrmCard[] }[]; today: CrmCard[]; noAction: number; stages?: { key: string; label: string }[] } | null>(null);
   const [stage, setStage] = useState<string>('all');
   const [mine, setMine] = useState(false);
   const [q, setQ] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    try { setData(await apiGet(`/api/crm${mine ? '?mine=1' : ''}`)); setErr(''); } catch (e) { setErr((e as Error).message); }
+    try { const d = await apiGet<NonNullable<typeof data>>(`/api/crm${mine ? '?mine=1' : ''}`); setCrmStageLabels(d.stages); setData(d); setErr(''); } catch (e) { setErr((e as Error).message); }
   }, [mine]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
   if (!data) return err ? <Text style={{ padding: 24, color: T.crit }}>{err}</Text> : <Loading />;

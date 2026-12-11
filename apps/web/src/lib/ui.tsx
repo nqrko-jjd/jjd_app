@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
 import {
   WORKSITE_STATUS_LABEL, WORKSITE_PRIORITY_LABEL, WORKSITE_SCOPE_LABEL, WORKSITE_BILLING_MODE_LABEL,
-  ENTITY_LABEL, CRM_STAGE_LABEL, formatEur, formatDateBE,
+  ENTITY_LABEL, CRM_STAGE_LABEL, CRM_LEGACY_STAGE, formatEur, formatDateBE,
   VEHICLE_STATUS_LABEL, type WorksiteStatus, type WorksitePriority, type WorksiteScope, type WorksiteBillingMode, type VehicleStatus,
 } from '@jjd/shared';
 
@@ -99,8 +99,14 @@ export function VehicleStatusBadge({ status }: { status: string }) {
   return <span className={`badge ${tone}`}>{VEHICLE_STATUS_LABEL[status as VehicleStatus] ?? status}</span>;
 }
 
+/** Libellés d'étapes réglés par la direction (/api/crm/stages), posés par la page CRM dès qu'elle les reçoit. */
+let stageOverrides: Record<string, string> = {};
+export function setStageLabels(stages: { key: string; label: string }[] | undefined) {
+  if (stages) stageOverrides = Object.fromEntries(stages.map((x) => [x.key, x.label]));
+}
 export function stageLabel(s: string) {
-  return CRM_STAGE_LABEL[s as keyof typeof CRM_STAGE_LABEL] ?? s;
+  const k = CRM_LEGACY_STAGE[s] ?? s;
+  return stageOverrides[k] ?? CRM_STAGE_LABEL[k as keyof typeof CRM_STAGE_LABEL] ?? s;
 }
 
 export function Money({ value, sign = false }: { value: number | null | undefined; sign?: boolean }) {

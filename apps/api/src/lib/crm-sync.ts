@@ -6,9 +6,13 @@
  */
 import { prisma } from '../db.js';
 
-const OPEN_EARLY = ['new', 'contacted', 'visit_scheduled', 'quote_todo'];
-const OPEN = [...OPEN_EARLY, 'quote_sent', 'negotiation'];
-const ACCEPTED_STATUSES = ['to_plan', 'scheduled', 'in_progress', 'done', 'to_invoice', 'invoiced', 'closed'];
+import { CRM_LEGACY_STAGE } from '@jjd/shared';
+
+const OPEN_EARLY = ['to_prospect', 'first_contact', 'awaiting_reply', 'interested', 'meeting_planned', 'meeting_done', 'follow_later'];
+const OPEN = [...OPEN_EARLY, 'offer_sent', 'first_job'];
+// devis accepté, intervention pas encore commencée → « Première intervention à réaliser » ; dès qu'elle démarre → « Client acquis »
+const TO_START_STATUSES = ['to_plan', 'scheduled'];
+const STARTED_STATUSES = ['in_progress', 'done', 'to_invoice', 'invoiced', 'closed'];
 
 /** Montant de la carte : devis envoyés en attente (à défaut acceptés, à défaut devisé du chantier). */
 async function pipelineValue(worksiteId: string, quotedHt: number | null): Promise<number | null> {
@@ -27,15 +31,16 @@ export async function syncCrmFromWorksite(worksiteId: string | null | undefined)
     if (ws.status === 'quote_sent') {
       const value = await pipelineValue(ws.id, ws.quotedHt);
       if (!opp) {
-        await prisma.crmOpportunity.create({ data: { title: ws.title, stage: 'quote_sent', contactId: ws.clientId, acpId: ws.acpId, worksiteId: ws.id, estimatedValue: value, source: 'devis envoyé' } });
+        await prisma.crmOpportunity.create({ data: { title: ws.title, stage: 'offer_sent', contactId: ws.clientId, acpId: ws.acpId, worksiteId: ws.id, estimatedValue: value, source: 'devis envoyé' } });
       } else {
-        const stage = OPEN_EARLY.includes(opp.stage) || !OPEN.includes(opp.stage) ? 'quote_sent' : opp.stage; // une carte déjà « Négociation » le reste — « Relancé » le reste
+        const stage = OPEN_EARLY.includes(opp.stage) || !OPEN.includes(opp.stage) ? 'offer_sent' : opp.stage;
         await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage, estimatedValue: value ?? opp.estimatedValue, ...(stage !== opp.stage ? { lostReason: null } : {}) } });
       }
       return;
     }
     if (!opp || !OPEN.includes(opp.stage)) return;
-    if (ACCEPTED_STATUSES.includes(ws.status)) await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'won' } });
+    if (TO_START_STATUSES.includes(ws.status)) { if (opp.stage !== 'first_job') await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'first_job' } }); }
+    else if (STARTED_STATUSES.includes(ws.status)) await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'won' } });
     else if (ws.status === 'refused' || ws.status === 'cancelled') await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'lost', lostReason: opp.lostReason ?? (ws.status === 'refused' ? 'autre' : 'projet_annule') } });
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -43,19 +48,21 @@ export async function syncCrmFromWorksite(worksiteId: string | null | undefined)
   }
 }
 
-/** Une relance de devis est partie : la carte du chantier passe « Négociation » (seulement depuis « Devis envoyé »). */
+/** Une relance de devis est partie : la carte reste « Offre envoyée », son dernier échange est mis à jour. */
 export async function markCrmFollowedUp(worksiteId: string | null | undefined): Promise<void> {
   if (!worksiteId) return;
-  await prisma.crmOpportunity.updateMany({ where: { worksiteId, stage: 'quote_sent' }, data: { stage: 'negotiation', lastActivityAt: new Date() } }).catch(() => undefined);
+  await prisma.crmOpportunity.updateMany({ where: { worksiteId, stage: 'offer_sent' }, data: { lastActivityAt: new Date() } }).catch(() => undefined);
 }
 
-/** Reprise des anciennes étapes de la pipeline (avant le cycle de vente complet). Sans effet une fois faite. */
+/** Reprise des anciennes étapes de la pipeline (nouveau lead, devis envoyé, négociation…) vers le cycle en 11 étapes. Sans effet une fois faite. */
 export async function migrateCrmStages(): Promise<void> {
   try {
-    const a = await prisma.crmOpportunity.updateMany({ where: { stage: 'to_qualify' }, data: { stage: 'new' } });
-    const b = await prisma.crmOpportunity.updateMany({ where: { stage: 'follow_up' }, data: { stage: 'negotiation' } });
+    let n = 0;
+    for (const [from, to] of Object.entries(CRM_LEGACY_STAGE)) n += (await prisma.crmOpportunity.updateMany({ where: { stage: from }, data: { stage: to } })).count;
+    // affaires gagnées dont l'intervention n'a pas encore commencé : « Première intervention à réaliser »
+    const toStart = await prisma.crmOpportunity.updateMany({ where: { stage: 'won', worksite: { status: { in: TO_START_STATUSES } } }, data: { stage: 'first_job' } });
     // eslint-disable-next-line no-console
-    if (a.count + b.count) console.log(`[pipeline] étapes reprises : ${a.count} « à qualifier » → nouveau lead, ${b.count} « relancé » → négociation`);
+    if (n + toStart.count) console.log(`[pipeline] étapes reprises : ${n} affaires vers le cycle en 11 étapes, ${toStart.count} « première intervention à réaliser »`);
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[pipeline] reprise des étapes impossible :', (e as Error).message);

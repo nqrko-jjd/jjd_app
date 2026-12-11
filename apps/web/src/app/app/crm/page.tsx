@@ -4,8 +4,9 @@ import { SkeletonRows, ErrorState } from '@/components/States';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
-import { PageHead, Money, formatDateBE, stageLabel } from '@/lib/ui';
+import { PageHead, Money, formatDateBE, stageLabel, setStageLabels } from '@/lib/ui';
 import { FormModal, type FieldDef } from '@/components/FormModal';
 import { Lightbox } from '@/components/Lightbox';
 import {
@@ -36,7 +37,7 @@ interface Opp {
   photos: { id: string; url: string; thumbUrl: string | null }[];
   activities: { id?: string; kind: ActivityKind; at: string; note: string | null; authorName?: string | null }[];
 }
-interface Board { columns: { stage: string; items: Opp[] }[]; today: Opp[]; noAction: number }
+interface Board { columns: { stage: string; label?: string; items: Opp[] }[]; today: Opp[]; noAction: number; stages?: { key: string; label: string; hidden: boolean }[] }
 
 const ACT_ICON: Record<ActivityKind, string> = { call: '📞', email: '✉️', sms: '💬', meeting: '🤝', visit: '🔎', quote: '📄', note: '📝' };
 const sourceLabel = (s: string | null) => CRM_SOURCES.find((x) => x.value === s)?.label ?? s;
@@ -76,6 +77,8 @@ function CrmInner() {
   // glisser-déposer d'une carte vers une autre colonne (souris) ; la liste « Étape » reste pour le tactile et le clavier
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
+  const [editingStages, setEditingStages] = useState(false);
+  const { user } = useAuth();
 
   async function move(id: string, stage: string) {
     if (moving) return;
@@ -91,10 +94,11 @@ function CrmInner() {
     const n = q.trim().toLowerCase();
     return [o.title, o.contact?.name, o.acp?.name, o.note].some((x) => x?.toLowerCase().includes(n));
   };
+  setStageLabels(data?.stages);
   const columns = data?.columns.map((c) => ({ ...c, items: c.items.filter(match) })) ?? [];
   const today = (data?.today ?? []).filter(match);
   const openValue = columns.reduce((s, c) => s + c.items.reduce((t, o) => t + (o.estimatedValue ?? 0), 0), 0);
-  const leads = columns.find((c) => c.stage === 'new')?.items.length ?? 0;
+  const leads = columns.find((c) => c.stage === 'to_prospect')?.items.length ?? 0;
 
   const createFields: FieldDef[] = [
     { name: 'title', label: 'Projet / besoin', required: true, full: true, placeholder: 'ex. Entretien courant de l’immeuble, salle de bain…' },
@@ -121,12 +125,13 @@ function CrmInner() {
         <FormModal
           title="Nouvelle affaire"
           fields={createFields}
-          initial={{ stage: 'new', nextActionOn: inDays(1), nextActionNote: 'Premier appel' }}
+          initial={{ stage: 'to_prospect', nextActionOn: inDays(1), nextActionNote: 'Premier appel' }}
           onClose={() => setCreating(false)}
           onSubmit={async (v) => { const r = await api<{ opportunity: { id: string } }>('/api/crm', { method: 'POST', body: v }); reload(); setOpenId(r.opportunity.id); }}
         />
       )}
       {openId && <DealPanel id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {editingStages && data?.stages && <StagesModal stages={data.stages} onClose={() => setEditingStages(false)} onSaved={reload} />}
 
       <div className="crm-toolbar">
         <div className="seg" role="tablist">
@@ -143,6 +148,7 @@ function CrmInner() {
             <option value="">Tous les types de client</option>
             {CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}
           </select>
+          {user?.role === 'admin' && <button className="btn ghost" onClick={() => setEditingStages(true)}>Étapes…</button>}
         </>}
       </div>
 
@@ -154,7 +160,7 @@ function CrmInner() {
           <>
             <div className="crm-kpis">
               <div className="crm-kpi"><b>{today.length}</b><span>action{today.length > 1 ? 's' : ''} à faire aujourd’hui</span></div>
-              <div className="crm-kpi"><b>{leads}</b><span>nouveau{leads > 1 ? 'x' : ''} lead{leads > 1 ? 's' : ''} à contacter</span></div>
+              <div className="crm-kpi"><b>{leads}</b><span>{stageLabel('to_prospect').toLowerCase()}</span></div>
               <div className="crm-kpi"><b><Money value={openValue} /></b><span>en cours (HT)</span></div>
               {data.noAction > 0 && <div className="crm-kpi warn"><b>{data.noAction}</b><span>affaire{data.noAction > 1 ? 's' : ''} sans prochaine action</span></div>}
             </div>
@@ -454,6 +460,40 @@ function DealPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
           </section>
         </div>}
       </aside>
+    </div>
+  );
+}
+
+/** Direction : renommer ou masquer les étapes de la pipeline (les clés restent, les automatismes aussi). */
+function StagesModal({ stages, onClose, onSaved }: { stages: { key: string; label: string; hidden: boolean }[]; onClose: () => void; onSaved: () => void }) {
+  const [rows, setRows] = useState(stages.map((x) => ({ ...x })));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const open = new Set<string>(CRM_OPEN_STAGES);
+  async function save() {
+    setBusy(true); setErr('');
+    try { await api('/api/crm/stages', { method: 'PUT', body: { stages: rows } }); onSaved(); onClose(); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Enregistrement impossible.'); setBusy(false); }
+  }
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Étapes de la pipeline" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <div className="modal-head"><h2>Étapes de la pipeline</h2><button className="btn ghost" onClick={onClose} aria-label="Fermer"><X size={16} /></button></div>
+        <div className="modal-body" style={{ display: 'grid', gap: '0.5rem' }}>
+          <p className="muted" style={{ margin: 0 }}>Renommez une étape ou masquez-la de la pipeline. L’ordre et les passages automatiques (devis envoyé, devis accepté, intervention commencée) restent les mêmes.</p>
+          {rows.map((r, i) => (
+            <div key={r.key} className="row" style={{ gap: '0.6rem', alignItems: 'center' }}>
+              <span className="muted" style={{ width: 22, textAlign: 'right' }}>{i + 1}</span>
+              <input className="input" value={r.label} maxLength={60} onChange={(e) => setRows((p) => p.map((x) => x.key === r.key ? { ...x, label: e.target.value } : x))} style={{ flex: 1 }} />
+              {open.has(r.key)
+                ? <label className="row" style={{ gap: '0.3rem', whiteSpace: 'nowrap' }}><input type="checkbox" checked={!r.hidden} onChange={(e) => setRows((p) => p.map((x) => x.key === r.key ? { ...x, hidden: !e.target.checked } : x))} /> Affichée</label>
+                : <span className="muted" style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>clôture</span>}
+            </div>
+          ))}
+          {err && <p className="state error" role="alert">{err}</p>}
+        </div>
+        <div className="modal-foot"><button className="btn" onClick={onClose}>Annuler</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
+      </div>
     </div>
   );
 }

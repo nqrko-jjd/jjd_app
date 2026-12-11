@@ -250,33 +250,52 @@ export function parseStatusTags(raw: string | null | undefined): string[] {
 
 /* ---------------------------------------------------------- Pipeline CRM */
 
-/** Cycle de vente : du premier contact à la signature. (Anciennes étapes « to_qualify » → new, « follow_up » → negotiation.) */
+/**
+ * Cycle de vente en 11 étapes (déc. 2026), de la prospection au client acquis. Les clés sont fixes (les automatismes
+ * s'y réfèrent : devis envoyé → offer_sent, devis accepté → won…) ; la direction peut renommer ou masquer une étape
+ * (réglage « crmStages », voir /api/crm/stages). Anciennes étapes migrées au démarrage par migrateCrmStages().
+ */
 export const CRM_STAGES = [
-  'new', // nouveau lead : demande reçue (portail, site, téléphone…), personne ne l'a encore traitée
-  'contacted', // le commercial a parlé au client, besoin compris
-  'visit_scheduled', // rendez-vous / visite technique
-  'quote_todo', // devis à faire
-  'quote_sent', // devis envoyé
-  'negotiation', // relances, ajustements, attente de décision
-  'won', // gagné -> devient chantier
-  'lost', // perdu
+  'to_prospect', // à prospecter : prospect identifié ou demande reçue, personne ne l'a encore traitée
+  'first_contact', // premier contact effectué
+  'awaiting_reply', // en attente de réponse
+  'interested', // prospect intéressé
+  'meeting_planned', // rendez-vous / visite planifié
+  'meeting_done', // rendez-vous effectué (souvent : devis à préparer)
+  'offer_sent', // offre ou proposition (devis) envoyée
+  'first_job', // première intervention à réaliser
+  'won', // client acquis -> chantier
+  'follow_later', // à relancer ultérieurement
+  'lost', // prospect perdu
   'archived', // sans suite : spam, doublon, hors zone… (récupérable)
 ] as const;
 export type CrmStage = (typeof CRM_STAGES)[number];
-/** Étapes affichées en colonnes de la pipeline (affaires ouvertes). */
-export const CRM_OPEN_STAGES = ['new', 'contacted', 'visit_scheduled', 'quote_todo', 'quote_sent', 'negotiation'] as const satisfies readonly CrmStage[];
+/** Étapes affichées en colonnes de la pipeline (affaires ouvertes), dans l'ordre. */
+export const CRM_OPEN_STAGES = ['to_prospect', 'first_contact', 'awaiting_reply', 'interested', 'meeting_planned', 'meeting_done', 'offer_sent', 'first_job', 'follow_later'] as const satisfies readonly CrmStage[];
+/** Étapes de clôture (hors pipeline). */
+export const CRM_CLOSED_STAGES = ['won', 'lost', 'archived'] as const satisfies readonly CrmStage[];
 
 export const CRM_STAGE_LABEL: Record<CrmStage, string> = {
-  new: 'Nouveau lead',
-  contacted: 'Contacté',
-  visit_scheduled: 'RDV / visite',
-  quote_todo: 'Devis à faire',
-  quote_sent: 'Devis envoyé',
-  negotiation: 'Négociation',
-  won: 'Gagné',
-  lost: 'Perdu',
+  to_prospect: 'À prospecter',
+  first_contact: 'Premier contact effectué',
+  awaiting_reply: 'En attente de réponse',
+  interested: 'Prospect intéressé',
+  meeting_planned: 'Rendez-vous planifié',
+  meeting_done: 'Rendez-vous effectué',
+  offer_sent: 'Offre envoyée',
+  first_job: 'Première intervention à réaliser',
+  won: 'Client acquis',
+  follow_later: 'À relancer plus tard',
+  lost: 'Prospect perdu',
   archived: 'Sans suite',
 };
+/** Ancienne étape → nouvelle (cartes existantes, anciens clients de l'appli). */
+export const CRM_LEGACY_STAGE: Record<string, CrmStage> = {
+  new: 'to_prospect', to_qualify: 'to_prospect', contacted: 'first_contact', visit_scheduled: 'meeting_planned',
+  quote_todo: 'meeting_done', quote_sent: 'offer_sent', negotiation: 'offer_sent', follow_up: 'offer_sent',
+};
+/** Réglage de la direction : libellé et masquage de chaque étape (clés fixes). */
+export type CrmStageSetting = { key: CrmStage; label: string; hidden: boolean };
 
 /** Classer sans suite : pourquoi (la suppression définitive reste possible pour le spam et les doublons). */
 export const CRM_ARCHIVE_REASONS = ['spam', 'doublon', 'hors_zone', 'hors_metier', 'injoignable', 'pas_de_projet', 'autre'] as const;

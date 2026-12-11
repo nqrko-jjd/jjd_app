@@ -5,6 +5,7 @@ import { normalizeName } from '@jjd/shared';
 import { storeImage } from '../lib/media.js';
 import { crmOpportunityInput, crmActivityInput, crmArchiveInput, CRM_OPEN_STAGES, CRM_STAGES } from '@jjd/shared';
 import { crmStageSettings, saveCrmStageSettings } from '../lib/crm-stages.js';
+import { convertProspect } from '../lib/crm-sync.js';
 import { prisma, nextWorksiteRef } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
@@ -130,6 +131,7 @@ crmRouter.patch(
     // une carte remise dans la pipeline n'est plus « sans suite »
     const extra = data.stage && data.stage !== 'archived' ? { archivedReason: null, archivedNote: null, archivedAt: null } : {};
     const opp = await prisma.crmOpportunity.update({ where: { id: req.params.id }, data: { ...data, ...extra } });
+    if (opp.stage === 'first_job' || opp.stage === 'won') await convertProspect(opp.contactId);
     res.json({ opportunity: opp });
   }),
 );
@@ -140,9 +142,11 @@ crmRouter.post(
   requireAuth(...STAFF, SALES),
   asyncHandler(async (req, res) => {
     const d = crmActivityInput.parse(req.body);
-    const opp = await prisma.crmOpportunity.findUnique({ where: { id: req.params.id }, select: { id: true, stage: true, ownerId: true } });
+    const opp = await prisma.crmOpportunity.findUnique({ where: { id: req.params.id }, select: { id: true, stage: true, ownerId: true, contactId: true } });
     if (!opp) throw new HttpError(404, 'Affaire introuvable');
     const at = d.at ?? new Date();
+    // la fiche du client / prospect garde la date du dernier échange (relances, prospects inactifs)
+    if (opp.contactId) await prisma.crmProfile.updateMany({ where: { contactId: opp.contactId }, data: { lastInteractionAt: at } }).catch(() => {});
     const activity = await prisma.crmActivity.create({
       data: { opportunityId: opp.id, kind: d.kind, note: d.note || null, at, authorId: req.user!.id, authorName: await authorName(req.user!.id) },
     });
@@ -273,6 +277,7 @@ crmRouter.post(
       const ws = await prisma.worksite.update({ where: { id: opp.worksiteId }, data: { status: 'to_plan' } });
       // devis accepté, intervention à planifier : « Première intervention à réaliser » (passe « Client acquis » dès qu'elle démarre)
       await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'first_job' } });
+      await convertProspect(opp.contactId);
       await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'crm_win', entity: 'worksite', entityId: ws.id } });
       res.status(201).json({ worksite: ws });
       return;
@@ -294,6 +299,7 @@ crmRouter.post(
       where: { id: opp.id },
       data: { stage: 'first_job', worksiteId: ws.id },
     });
+    await convertProspect(opp.contactId);
     await prisma.auditLog.create({
       data: { actorId: req.user!.id, action: 'crm_win', entity: 'worksite', entityId: ws.id },
     });

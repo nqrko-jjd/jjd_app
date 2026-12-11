@@ -14,6 +14,15 @@ const OPEN = [...OPEN_EARLY, 'offer_sent', 'first_job'];
 const TO_START_STATUSES = ['to_plan', 'scheduled'];
 const STARTED_STATUSES = ['in_progress', 'done', 'to_invoice', 'invoiced', 'closed'];
 
+/** Prospect → client (fiche et volet prospection), sans rien perdre : dès qu'une affaire est gagnée. */
+export async function convertProspect(contactId: string | null | undefined): Promise<void> {
+  if (!contactId) return;
+  try {
+    await prisma.contact.updateMany({ where: { id: contactId, type: 'prospect' }, data: { type: 'client' } });
+    await prisma.crmProfile.updateMany({ where: { contactId, status: { not: 'client' } }, data: { status: 'client' } });
+  } catch { /* best-effort */ }
+}
+
 /** Montant de la carte : devis envoyés en attente (à défaut acceptés, à défaut devisé du chantier). */
 async function pipelineValue(worksiteId: string, quotedHt: number | null): Promise<number | null> {
   const quotes = await prisma.document.findMany({ where: { worksiteId, kind: 'quote', lockedAt: { not: null }, status: { in: ['sent', 'accepted'] } }, select: { status: true, totalHt: true } });
@@ -39,8 +48,8 @@ export async function syncCrmFromWorksite(worksiteId: string | null | undefined)
       return;
     }
     if (!opp || !OPEN.includes(opp.stage)) return;
-    if (TO_START_STATUSES.includes(ws.status)) { if (opp.stage !== 'first_job') await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'first_job' } }); }
-    else if (STARTED_STATUSES.includes(ws.status)) await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'won' } });
+    if (TO_START_STATUSES.includes(ws.status)) { if (opp.stage !== 'first_job') await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'first_job' } }); await convertProspect(opp.contactId ?? ws.clientId); }
+    else if (STARTED_STATUSES.includes(ws.status)) { await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'won' } }); await convertProspect(opp.contactId ?? ws.clientId); }
     else if (ws.status === 'refused' || ws.status === 'cancelled') await prisma.crmOpportunity.update({ where: { id: opp.id }, data: { stage: 'lost', lostReason: opp.lostReason ?? (ws.status === 'refused' ? 'autre' : 'projet_annule') } });
   } catch (e) {
     // eslint-disable-next-line no-console

@@ -6,6 +6,7 @@ import {
   CONTACT_TYPES, CLIENT_KINDS, WORKER_CONTRACT_TYPES, LEGAL_DOC_TYPES, VEHICLE_DOC_TYPES,
   BUILDING_CONTACT_ROLES, OCCUPANT_KINDS, VEHICLE_STATUSES, ADJUSTMENT_TYPES,
   PLANNING_EVENT_STATUSES, PLANNING_EVENT_KINDS, ABSENCE_KINDS, ABSENCE_PARTS,
+  PROSPECT_STATUSES, PROSPECT_REGIONS, PROSPECT_LANGUAGES, PROSPECT_POTENTIALS, PROSPECT_INTERESTS, PROSPECT_LEGAL_BASES, PROSPECT_EMAIL_KINDS,
 } from './enums.js';
 
 const nonEmpty = z.string().trim().min(1);
@@ -624,3 +625,51 @@ export type PlanningEventInput = z.infer<typeof planningEventInput>;
 export type TeamInput = z.infer<typeof teamInput>;
 export type ConsumableInput = z.infer<typeof consumableInput>;
 export type TimeEntryInput = z.infer<typeof timeEntryInput>;
+
+/** Volet prospection d'une fiche (tout est facultatif : on qualifie au fil des appels). */
+export const crmProfileInput = z.object({
+  category: z.enum(CRM_CLIENT_TYPES).nullish(),
+  bce: z.string().trim().max(20).nullish(),
+  region: z.enum(PROSPECT_REGIONS).nullish(),
+  website: z.string().trim().max(200).nullish(),
+  language: z.enum(PROSPECT_LANGUAGES).nullish(),
+  buildingsManaged: z.number().int().min(0).max(100000).nullish(),
+  potential: z.enum(PROSPECT_POTENTIALS).nullish(),
+  potentialValue: z.number().nonnegative().nullish(),
+  ownerId: z.string().nullish(),
+  origin: z.string().trim().max(60).nullish(),
+  status: z.enum(PROSPECT_STATUSES).optional(),
+  interests: z.array(z.enum(PROSPECT_INTERESTS)).optional(),
+  emailKind: z.enum(PROSPECT_EMAIL_KINDS).nullish(),
+  legalBasis: z.enum(PROSPECT_LEGAL_BASES).nullish(),
+  consentAt: z.coerce.date().nullish(),
+  consentSource: z.string().trim().max(200).nullish(),
+  doNotContact: z.boolean().optional(),
+  nextActionOn: z.coerce.date().nullish(),
+  nextActionNote: z.string().trim().max(300).nullish(),
+  notes: z.string().max(10000).nullish(),
+});
+
+/** Nouveau prospect : la société (fiche Contact) + son volet prospection + ses interlocuteurs. */
+export const prospectCreateInput = z.object({
+  name: nonEmpty,
+  kind: z.enum(CLIENT_KINDS).nullish(),
+  email: z.string().trim().email().nullish().or(z.literal('')),
+  phone: z.string().trim().nullish(),
+  vat: z.string().trim().nullish(),
+  address: z.string().trim().nullish(),
+  postalCode: z.string().trim().nullish(),
+  city: z.string().trim().nullish(),
+  profile: crmProfileInput.default({}),
+  persons: z.array(z.object({ name: nonEmpty, role: z.string().trim().nullish(), email: z.string().trim().email().nullish().or(z.literal('')), phone: z.string().trim().nullish() })).default([]),
+});
+
+/** Échange noté sur une fiche (sans affaire). */
+export const crmContactActivityInput = z.object({
+  kind: z.enum(CRM_ACTIVITY_KINDS),
+  note: z.string().trim().max(4000).nullish(),
+  at: z.coerce.date().nullish(),
+  nextActionOn: z.coerce.date().nullish(),
+  nextActionNote: z.string().trim().max(300).nullish(),
+  status: z.enum(PROSPECT_STATUSES).optional(),
+});

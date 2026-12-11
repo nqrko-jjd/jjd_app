@@ -90,6 +90,7 @@ model User {
   auditLogs         AuditLog[]
   approvedEntries   TimeEntry[]        @relation("ApprovedBy")
   ownedOpps         CrmOpportunity[]   @relation("OppOwner")
+  crmProfiles       CrmProfile[]       @relation("CrmProfileOwner")
   createdEvents     PlanningEvent[]    @relation("EventCreatedBy")
   messages          Message[]
   createdDocuments  Document[]         @relation("DocumentAuthor")
@@ -286,7 +287,7 @@ model Contact {
   id             String   @id @default(cuid())
   name           String
   normalizedName String
-  type           String   @default("client") // client | supplier | both
+  type           String   @default("client") // client | supplier | both | prospect (CRM : devient client automatiquement au premier chantier gagné)
   kind           String? // individual | company | acp | syndic | developer | promoter | public
   jobTitle       String? // fonction d'une personne au sein de sa société (gestionnaire chez un syndic, comptabilité…)
   email          String?
@@ -350,6 +351,8 @@ model Contact {
   portalMembers    PortalUserBuilding[] @relation("PortalUserBuildingAcp")
   contactPersons   ContactPerson[]
   paidPeople       Person[]          @relation("PersonPayee")
+  crmProfile       CrmProfile?
+  crmActivities    CrmActivity[]     @relation("CrmActivityContact")
 
   @@index([normalizedName])
   @@index([type])
@@ -617,9 +620,12 @@ model MailSuggestion {
 /// du chantier) — même schéma que ReportPhoto.
 /// Journal d'une affaire : appels, e-mails, rendez-vous, visites, notes du commercial.
 model CrmActivity {
-  id            String         @id @default(cuid())
-  opportunityId String
-  opportunity   CrmOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  id            String          @id @default(cuid())
+  // sur une affaire, ou directement sur un prospect / client (prospection sans affaire ouverte)
+  opportunityId String?
+  opportunity   CrmOpportunity? @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  contactId     String?
+  contact       Contact?        @relation("CrmActivityContact", fields: [contactId], references: [id], onDelete: Cascade)
   kind          String // call | email | sms | meeting | visit | quote | note
   note          String?
   at            DateTime       @default(now())
@@ -628,6 +634,57 @@ model CrmActivity {
   createdAt     DateTime       @default(now())
 
   @@index([opportunityId, at])
+  @@index([contactId, at])
+}
+
+/**
+ * Volet prospection d'une fiche Contact (prospect ou client) : qualification commerciale et règles d'envoi.
+ * Les coordonnées (e-mail, téléphone, TVA, adresse) restent sur le Contact ; les interlocuteurs sont ses ContactPerson.
+ */
+model CrmProfile {
+  id                String    @id @default(cuid())
+  contactId         String    @unique
+  contact           Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  category          String? // CRM_CLIENT_TYPES : syndic | architecte | promoteur | entreprise | …
+  bce               String? // n° d'entreprise (BCE), souvent = TVA sans BE
+  region            String? // bruxelles | brabant_wallon | brabant_flamand | hainaut | namur | liege | luxembourg | flandre | autre
+  website           String?
+  language          String? // fr | nl | en
+  buildingsManaged  Int? // syndic / gestionnaire : nombre d'immeubles gérés
+  potential         String? // low | medium | high
+  potentialValue    Float? // potentiel annuel estimé HT (€)
+  ownerId           String? // commercial responsable
+  owner             User?     @relation("CrmProfileOwner", fields: [ownerId], references: [id])
+  origin            String? // CRM_SOURCES
+  status            String    @default("to_prospect") // PROSPECT_STATUSES
+  interests         String[]  @default([]) // prestations qui l'intéressent : depannage | maintenance | toiture | renovation | …
+  // RGPD / prospection électronique (Belgique) : voir lib/prospect-eligibility.ts
+  emailKind         String? // generic (info@, contact@) | nominative (prenom.nom@)
+  legalBasis        String? // legitimate_interest | consent | client | none
+  consentAt         DateTime?
+  consentSource     String?
+  doNotContact      Boolean   @default(false)
+  lastInteractionAt DateTime?
+  nextActionOn      DateTime?
+  nextActionNote    String?
+  notes             String?
+  importBatch       String? // id du lot d'import (annulation d'un import)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status])
+  @@index([ownerId])
+  @@index([nextActionOn])
+}
+
+/** Liste d'opposition centrale : plus aucun mailing vers cette adresse, quelle que soit la fiche (désinscription, demande, plainte). */
+model MarketingOptOut {
+  id        String   @id @default(cuid())
+  email     String   @unique // en minuscules
+  reason    String? // unsubscribe | request | complaint | bounce | manual
+  note      String?
+  source    String? // lien de désinscription, campagne, saisie…
+  createdAt DateTime @default(now())
 }
 
 model OpportunityPhoto {

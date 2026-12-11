@@ -297,6 +297,37 @@ export const CRM_LEGACY_STAGE: Record<string, CrmStage> = {
 /** Réglage de la direction : libellé et masquage de chaque étape (clés fixes). */
 export type CrmStageSetting = { key: CrmStage; label: string; hidden: boolean };
 
+/* ---------------------------------------------------------- Prospects (fiche de prospection) */
+
+/** Où en est la prospection de cette société (≠ étape d'une affaire). */
+export const PROSPECT_STATUSES = ['to_prospect', 'in_progress', 'interested', 'client', 'not_interested', 'do_not_contact'] as const;
+export const PROSPECT_STATUS_LABEL: Record<(typeof PROSPECT_STATUSES)[number], string> = {
+  to_prospect: 'À prospecter', in_progress: 'En prospection', interested: 'Intéressé', client: 'Client',
+  not_interested: 'Pas intéressé', do_not_contact: 'Ne plus contacter',
+};
+export const PROSPECT_REGIONS = ['bruxelles', 'brabant_wallon', 'brabant_flamand', 'hainaut', 'namur', 'liege', 'luxembourg', 'flandre', 'autre'] as const;
+export const PROSPECT_REGION_LABEL: Record<(typeof PROSPECT_REGIONS)[number], string> = {
+  bruxelles: 'Bruxelles', brabant_wallon: 'Brabant wallon', brabant_flamand: 'Brabant flamand', hainaut: 'Hainaut', namur: 'Namur',
+  liege: 'Liège', luxembourg: 'Luxembourg', flandre: 'Flandre (autre)', autre: 'Autre',
+};
+export const PROSPECT_LANGUAGES = ['fr', 'nl', 'en'] as const;
+export const PROSPECT_LANGUAGE_LABEL: Record<(typeof PROSPECT_LANGUAGES)[number], string> = { fr: 'Français', nl: 'Néerlandais', en: 'Anglais' };
+export const PROSPECT_POTENTIALS = ['low', 'medium', 'high'] as const;
+export const PROSPECT_POTENTIAL_LABEL: Record<(typeof PROSPECT_POTENTIALS)[number], string> = { low: 'Faible', medium: 'Moyen', high: 'Fort' };
+/** Prestations JJD qui peuvent l'intéresser (segmentation des mailings). */
+export const PROSPECT_INTERESTS = ['depannage', 'maintenance', 'toiture', 'facade', 'renovation', 'plomberie', 'electricite', 'egouttage', 'facility'] as const;
+export const PROSPECT_INTEREST_LABEL: Record<(typeof PROSPECT_INTERESTS)[number], string> = {
+  depannage: 'Dépannage / urgences', maintenance: 'Maintenance technique', toiture: 'Toitures / étanchéité', facade: 'Façades / terrasses / balcons',
+  renovation: 'Rénovation', plomberie: 'Plomberie', electricite: 'Électricité', egouttage: 'Égouttage', facility: 'Facility management',
+};
+/** Base juridique de la prospection par e-mail (RGPD + AR du 4 avril 2003). */
+export const PROSPECT_LEGAL_BASES = ['legitimate_interest', 'consent', 'client', 'none'] as const;
+export const PROSPECT_LEGAL_BASIS_LABEL: Record<(typeof PROSPECT_LEGAL_BASES)[number], string> = {
+  legitimate_interest: 'Intérêt légitime (adresse générique de société)', consent: 'Consentement donné', client: 'Client existant (services similaires)', none: 'Aucune : ne pas prospecter par e-mail',
+};
+export const PROSPECT_EMAIL_KINDS = ['generic', 'nominative'] as const;
+export const PROSPECT_EMAIL_KIND_LABEL: Record<(typeof PROSPECT_EMAIL_KINDS)[number], string> = { generic: 'Générique (info@, contact@…)', nominative: 'Nominative (prenom.nom@…)' };
+
 /** Classer sans suite : pourquoi (la suppression définitive reste possible pour le spam et les doublons). */
 export const CRM_ARCHIVE_REASONS = ['spam', 'doublon', 'hors_zone', 'hors_metier', 'injoignable', 'pas_de_projet', 'autre'] as const;
 export const CRM_ARCHIVE_REASON_LABEL: Record<(typeof CRM_ARCHIVE_REASONS)[number], string> = {
@@ -367,7 +398,7 @@ export const INTERVENTION_PROBLEM_TYPE_LABEL: Record<InterventionProblemType, st
 
 /* ---------------------------------------------------- Contacts & fournisseurs */
 
-export const CONTACT_TYPES = ['client', 'supplier', 'both'] as const;
+export const CONTACT_TYPES = ['client', 'supplier', 'both', 'prospect'] as const;
 export type ContactType = (typeof CONTACT_TYPES)[number];
 
 // 'developer' = un projet promoteur (ex. "Léopold Views" — fusion Contact/Immeuble, comme 'acp')

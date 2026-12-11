@@ -677,6 +677,19 @@ model CrmProfile {
   @@index([nextActionOn])
 }
 
+/** Historique des étapes d'une affaire (statistiques : rendez-vous obtenus, clients acquis, délais de conversion). */
+model CrmStageChange {
+  id            String   @id @default(cuid())
+  opportunityId String
+  fromStage     String?
+  toStage       String
+  at            DateTime @default(now())
+  userId        String?
+
+  @@index([opportunityId, at])
+  @@index([toStage, at])
+}
+
 /** Liste d'opposition centrale : plus aucun mailing vers cette adresse, quelle que soit la fiche (désinscription, demande, plainte). */
 model MarketingOptOut {
   id        String   @id @default(cuid())

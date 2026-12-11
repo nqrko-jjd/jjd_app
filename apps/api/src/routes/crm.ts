@@ -6,6 +6,7 @@ import { storeImage } from '../lib/media.js';
 import { crmOpportunityInput, crmActivityInput, crmArchiveInput, CRM_OPEN_STAGES, CRM_STAGES } from '@jjd/shared';
 import { crmStageSettings, saveCrmStageSettings } from '../lib/crm-stages.js';
 import { convertProspect } from '../lib/crm-sync.js';
+import { crmDashboard } from '../lib/crm-dashboard.js';
 import { prisma, nextWorksiteRef } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
@@ -50,6 +51,33 @@ crmRouter.get(
     // sans prochaine action : une affaire oubliée
     const noAction = opps.filter((o) => !o.nextActionOn).length;
     res.json({ columns, today, noAction, stages });
+  }),
+);
+
+/** Tableau de bord commercial (données réelles). Un commercial ne voit que ses propres chiffres. */
+crmRouter.get(
+  '/dashboard',
+  requireAuth(...OFFICE, SALES),
+  asyncHandler(async (req, res) => {
+    const q = req.query as Record<string, string | undefined>;
+    const to = q.to ? new Date(q.to + 'T23:59:59') : new Date();
+    const from = q.from ? new Date(q.from + 'T00:00:00') : new Date(to.getFullYear(), to.getMonth(), 1);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new HttpError(422, 'Période invalide.');
+    const ownerId = req.user!.role === 'sales' ? req.user!.id : q.owner || null;
+    res.json(await crmDashboard({ from, to, ownerId, category: q.category || null, region: q.region || null }));
+  }),
+);
+
+/** Objectifs mensuels (direction). */
+crmRouter.put(
+  '/objectives',
+  requireAuth('admin'),
+  asyncHandler(async (req, res) => {
+    const n = z.number().nonnegative().max(1e9).optional();
+    const goal = z.object({ newProspects: n, meetings: n, quotes: n, won: n, revenue: n });
+    const value = z.object({ team: goal.optional(), perOwner: z.record(z.string(), goal.omit({ newProspects: true })).optional() }).parse(req.body);
+    await prisma.setting.upsert({ where: { key: 'crmObjectives' }, create: { key: 'crmObjectives', value }, update: { value } });
+    res.json({ objectives: value });
   }),
 );
 

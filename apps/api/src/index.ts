@@ -14,7 +14,7 @@ import { runArrivalNotices } from './lib/arrival-notices.js';
 import { runDepartureReminders } from './lib/departure-reminders.js';
 import { getDocPdfBuffer, runScheduledEmails } from './routes/documents.js';
 import { backfillBankMatches } from './lib/bank-match.js';
-import { migrateCrmStages } from './lib/crm-sync.js';
+import { migrateCrmStages, ensureCrmStageTrigger } from './lib/crm-sync.js';
 import { rereadOldInvoiceLines } from './lib/purchase-lines.js';
 import { backfillWorksiteGeo } from './lib/worksite-geo.js';
 import { pontoConfigured } from './lib/ponto.js';
@@ -74,6 +74,7 @@ async function backfillArchivedClosed() {
 await backfillMessageAudience();
 await backfillArchivedClosed();
 await migrateCrmStages();
+await ensureCrmStageTrigger();
 // relecture en tâche de fond (quelques minutes) : ne bloque pas le démarrage
 void rereadOldInvoiceLines().catch((e) => console.error('[backfill] relecture des lignes', e));
 {

@@ -77,3 +77,27 @@ export async function migrateCrmStages(): Promise<void> {
     console.error('[pipeline] reprise des étapes impossible :', (e as Error).message);
   }
 }
+
+/**
+ * Historique des étapes (CrmStageChange) tenu par la base elle-même : un déclencheur Postgres note chaque création
+ * d'affaire et chaque changement d'étape, d'où qu'il vienne (pipeline, appli, synchro des devis, portail…).
+ * Posé au démarrage, après la reprise des anciennes étapes (qui ne doit pas compter comme des changements).
+ */
+export async function ensureCrmStageTrigger(): Promise<void> {
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION crm_stage_log() RETURNS trigger AS $$
+      BEGIN
+        IF TG_OP = 'INSERT' OR NEW.stage IS DISTINCT FROM OLD.stage THEN
+          INSERT INTO "CrmStageChange"(id, "opportunityId", "fromStage", "toStage", at)
+          VALUES (gen_random_uuid()::text, NEW.id, CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.stage END, NEW.stage, now());
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS crm_stage_log_trg ON "CrmOpportunity"`);
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER crm_stage_log_trg AFTER INSERT OR UPDATE OF stage ON "CrmOpportunity" FOR EACH ROW EXECUTE FUNCTION crm_stage_log()`);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[pipeline] historique des étapes indisponible :', (e as Error).message);
+  }
+}

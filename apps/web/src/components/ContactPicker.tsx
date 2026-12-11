@@ -35,7 +35,7 @@ export function ContactPicker({
   async function search(q: string): Promise<PickerItem[]> {
     const kindParam = kindFilter?.length ? `&kind=${kindFilter.join(',')}` : '';
     const r = await api<{ items: { id: string; name: string; city: string | null; syndic?: { name: string } | null; matchedPersons?: { id: string; name: string; role: string | null; email: string | null; phone: string | null }[] }[] }>(
-      `/api/contacts?type=${typeFilter}&q=${encodeURIComponent(q)}${kindParam}&pageSize=20`,
+      `/api/contacts?type=${typeFilter}&q=${encodeURIComponent(q)}${kindParam}&pageSize=20${typeFilter === 'client' ? '&prospects=1' : ''}`,
     );
     return r.items.slice(0, q.trim() ? 8 : 20).flatMap((c): PickerItem[] => [
       // personne de contact d'une société (gestionnaire chez un syndic, comptabilité d'un fournisseur…) : trouvée par son nom

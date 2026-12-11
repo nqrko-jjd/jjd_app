@@ -139,7 +139,8 @@ contactsRouter.get(
     // insensible à la casse ET aux accents (SQLite ne fait le repli que sur l'ASCII)
     const q = qRaw?.toLowerCase();
     const where: Record<string, unknown> = {};
-    if (type && type !== 'all') where.OR = [{ type }, { type: 'both' }];
+    // ?prospects=1 (sélecteur de client : devis, affaire…) : les prospects se choisissent aussi comme clients
+    if (type && type !== 'all') where.OR = [{ type }, { type: 'both' }, ...(type === 'client' && req.query.prospects === '1' ? [{ type: 'prospect' }] : [])];
     if (kind) where.kind = { in: kind.split(',') };
     if (q) {
       where.AND = [{ OR: [{ name: { contains: q, ...insensitive } }, { city: { contains: q, ...insensitive } }, { vat: { contains: q, ...insensitive } }, { syndic: { name: { contains: q, ...insensitive } } }, { contactPersons: { some: personMatch(q) } }] }]; // « Baltimo » retrouve aussi les gestionnaires de ce syndic ; « Valensart » retrouve Baltimo par sa personne de contact

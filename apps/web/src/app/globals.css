@@ -2915,3 +2915,71 @@ tr.clickable:hover td { background: var(--surface-2); }
 .plan-list-date .wx-badge { align-self: center; }
 .plan-list-date .wx-badge .wx-icon { font-size: 2rem; }
 @media (max-width: 900px) { .agenda-day header .wx-badge { margin: 0 0 0 auto; } .plan-month-daynum .wx-badge .wx-icon { font-size: 1.4rem; } .plan-month-daynum .wx-badge .wx-temp { font-size: 0.7rem; } }
+
+/* ---------------------------------------------------- CRM & Marketing : prospects */
+.prospect-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; }
+.prospect-filters > .input { flex: 1 1 260px; max-width: 360px; }
+.prospect-filters > .select { flex: 0 1 200px; }
+.prospect-more { position: relative; }
+.prospect-more > summary { list-style: none; cursor: pointer; }
+.prospect-more > summary::-webkit-details-marker { display: none; }
+.prospect-more-body { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; gap: 0.45rem; width: 260px; padding: 0.8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 40, 30, 0.14); }
+.prospect-tbl td { vertical-align: top; }
+.prospect-sub { font-size: 0.78rem; margin-top: 2px; }
+.prospect-quick { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 4px; font-size: 0.8rem; }
+.prospect-quick a { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); text-decoration: none; }
+.prospect-quick a:hover { color: var(--primary); text-decoration: underline; }
+.prospect-pot { display: inline-block; margin-top: 4px; font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.prospect-pot.pot-high { background: var(--ok-soft, #e3f3e8); color: var(--ok, #1f7a45); }
+.prospect-pot.pot-medium { background: var(--warn-soft); color: var(--warn); }
+.prospect-stale { color: var(--warn); font-weight: 600; }
+.ok-ic { color: var(--ok, #1f7a45); }
+.muted-ic { color: var(--ink-3); }
+.empty-hint { padding: 1.4rem; }
+.badge.info { background: #e6eef8; color: #2c5282; }
+
+.pform-grid { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem 0.8rem; }
+.pform-grid .field.full { grid-column: 1 / -1; }
+@media (max-width: 560px) { .pform-grid { grid-template-columns: 1fr; } }
+.pchip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.pchip { font: inherit; font-size: 0.82rem; padding: 0.3rem 0.7rem; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.pchip:hover { border-color: var(--primary); }
+.pchip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.prospect-modal { max-width: 720px; }
+.prospect-person-head { border-top: 1px solid var(--line); padding-top: 0.6rem; }
+.prospect-dups { grid-column: 1 / -1; }
+.prospect-dup { display: block; padding: 0.55rem 0.7rem; margin-top: 0.35rem; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; }
+.prospect-dup:hover { border-color: var(--primary); }
+
+.prospect-page .back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); text-decoration: none; font-size: 0.85rem; margin-bottom: 0.6rem; }
+.prospect-hero { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 1.3rem 1.4rem; margin-bottom: 1rem; }
+.prospect-hero h1 { margin: 0.15rem 0 0.5rem; font-size: 1.6rem; }
+.prospect-hero-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: flex-start; }
+.prospect-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 1000px) { .prospect-grid { grid-template-columns: 1fr; } }
+.prospect-col { display: grid; gap: 1rem; }
+.prospect-col .card { padding: 1.1rem 1.2rem; }
+.card-title { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; margin: 0 0 0.8rem; }
+.card-title .hint { font-weight: 500; color: var(--ink-3); font-size: 0.85rem; }
+.prospect-activity { display: grid; gap: 0.7rem; }
+.prospect-next { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.prospect-next .field { flex: 1 1 160px; }
+.prospect-journal { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.prospect-journal li { display: grid; grid-template-columns: 28px 1fr; gap: 0.5rem; }
+.prospect-journal .pj-ic { font-size: 1.1rem; line-height: 1.4; }
+.prospect-journal .pj-head { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; font-size: 0.86rem; }
+.prospect-journal p { margin: 0.2rem 0 0; white-space: pre-wrap; }
+.icon-btn { border: 0; background: none; color: var(--ink-3); cursor: pointer; padding: 2px; margin-left: auto; }
+.icon-btn:hover { color: var(--crit); }
+.prospect-person { padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.prospect-person:first-of-type { border-top: 0; }
+.prospect-elig { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.8rem; border-radius: 10px; margin-bottom: 0.8rem; font-size: 0.85rem; }
+.prospect-elig.ok { background: var(--ok-soft, #e3f3e8); color: var(--ok, #1f7a45); }
+.prospect-elig.no { background: var(--warn-soft); color: var(--warn); }
+.prospect-link-row { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 0.9rem; }
+.prospect-link-row:hover strong { text-decoration: underline; }
+.prospect-subtitle { font-size: 0.85rem; margin: 0.9rem 0 0.2rem; color: var(--ink-2); }
+.prospect-newdeal { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; flex-basis: 100%; }
+.prospect-newdeal .input:first-child { flex: 1 1 220px; }
+.prospect-page .banner { margin-bottom: 1rem; font-size: 0.88rem; }
+.state-inline { font-size: 0.88rem; color: var(--ink-2); margin: 0 0 0.8rem; }

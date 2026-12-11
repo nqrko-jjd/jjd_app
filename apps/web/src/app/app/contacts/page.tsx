@@ -17,7 +17,7 @@ import { rowNav } from '@/lib/rowNav';
 import { CONTACT_FIELDS, composeContactPayload } from '@/lib/forms';
 import { CLIENT_KIND_LABEL, formatVat } from '@jjd/shared';
 
-const CONTACT_TYPE_LABEL: Record<string, string> = { client: 'Client', supplier: 'Fournisseur', both: 'Client + Fournisseur' };
+const CONTACT_TYPE_LABEL: Record<string, string> = { client: 'Client', supplier: 'Fournisseur', both: 'Client + Fournisseur', prospect: 'Prospect' };
 
 interface Contact {
   id: string; name: string; type: string; kind: string | null;
@@ -128,6 +128,7 @@ function ContactsInner() {
           <option value="all">{tr("Tous")}</option>
           <option value="client">Clients</option>
           <option value="supplier">Fournisseurs</option>
+          <option value="prospect">Prospects</option>
         </select>
         <ViewToggle mode={mode} onChange={setMode} />
       </div>
@@ -187,7 +188,7 @@ function ContactsInner() {
                   <td className="mono" style={{ fontSize: '0.82rem' }}>{formatVat(c.vat) ?? '—'}</td>
                   <td>{c.email ?? c.phone ?? '—'}</td>
                   <td style={{ textAlign: 'right' }} className="tnum">{c._count.worksites || ''}</td>
-                  <td><span className={`badge ${c._count.worksites > 0 ? 'ok' : 'plain'}`}>{c._count.worksites > 0 ? 'Actif' : 'Prospect'}</span></td>
+                  <td><span className={`badge ${c._count.worksites > 0 ? 'ok' : 'plain'}`}>{c.type === 'prospect' ? 'Prospect' : c._count.worksites > 0 ? 'Actif' : 'Sans chantier'}</span></td>
                   <td className="muted">→</td>
                 </tr>
               ))}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  LayoutGrid, Building2, CalendarDays, ListChecks, Clock, TrendingUp, FileText, Wallet, CreditCard,
+  LayoutGrid, LayoutDashboard, Building2, CalendarDays, ListChecks, Clock, TrendingUp, FileText, Wallet, CreditCard,
   BarChart3, Euro, Warehouse, Contact, Users, UserRound, Truck, Wrench, Package, ScanLine, Flag, Settings, ExternalLink,
   MessageSquare, ClipboardList, BellRing, Search, ChevronDown, ChevronLeft, ChevronRight, X, Menu, LogOut, Sparkles, type LucideIcon,
 } from 'lucide-react';
@@ -41,8 +41,10 @@ const WORKER_NAV: Group[] = [
 /** Commercial(e) : prospects, devis, clients et chantiers, l'équipe (sans paie ni horaires) et ses propres heures. */
 const SALES_NAV: Group[] = [
   {
-    title: 'Commercial',
+    title: 'CRM & Marketing',
     items: [
+      { href: '/app/crm/tableau-de-bord', label: 'Tableau de bord', ic: LayoutDashboard },
+      { href: '/app/prospects', label: 'Prospects', ic: Contact },
       { href: '/app/crm', label: 'Pipeline', ic: TrendingUp },
       { href: '/app/documents', label: 'Devis', ic: FileText },
     ],
@@ -111,7 +113,9 @@ const NAV: Group[] = [
     { href: '/app/pointage', label: 'Pointage', ic: Clock },
     { href: '/app/pointage/decomptes', label: 'Décomptes du mois', ic: ClipboardList, roles: ['admin', 'office'] },
   ] },
-  { title: 'Commercial', ic: TrendingUp, items: [
+  { title: 'CRM & Marketing', ic: TrendingUp, items: [
+    { href: '/app/crm/tableau-de-bord', label: 'Tableau de bord commercial', ic: LayoutDashboard },
+    { href: '/app/prospects', label: 'Prospects', ic: Contact },
     { href: '/app/crm', label: 'Pipeline', ic: TrendingUp },
     { href: '/app/documents', label: 'Devis & factures', ic: FileText, roles: ['admin', 'office'] },
     { href: '/app/avancements', label: 'États d’avancement', ic: ListChecks, roles: ['admin', 'office'] },

@@ -60,7 +60,7 @@ export default function CrmDashboardPage() {
     <>
       <PageHead eyebrow="CRM & Marketing" title="Tableau de bord commercial" sub={isSales ? 'Vos chiffres, depuis la pipeline, le journal des échanges et les devis' : 'L’activité de l’équipe commerciale, depuis la pipeline, le journal des échanges et les devis'}
         action={isAdmin ? <button className="btn" onClick={() => setEditGoals(true)}><Settings2 size={15} /> Objectifs</button> : undefined} />
-      <div className="dash-filters">
+      <div className="cdash-filters">
         <div className="seg">{PERIODS.map(([key, label]) => <button key={key} className={period === key ? 'on' : ''} onClick={() => setPeriod(key)}>{label}</button>)}</div>
         {!isSales && <select className="select" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Commercial"><option value="">Toute l’équipe</option>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}
         <select className="select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie"><option value="">Toutes catégories</option>{CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}</select>
@@ -71,16 +71,16 @@ export default function CrmDashboardPage() {
       {loading && !data && <SkeletonRows />}
       {error && !loading && <ErrorState message={error} onRetry={reload} />}
       {k && data && <>
-        <div className="dash-tiles">
+        <div className="cdash-tiles">
           <Tile ic={<Euro size={18} />} label="Chiffre d’affaires signé" value={<Money value={k.revenue} />} hint="devis acceptés sur la période" goal={goal?.revenue ? goal.revenue * months : undefined} cur={k.revenue} money strong />
           <Tile ic={<TrendingUp size={18} />} label="CA potentiel en cours" value={<Money value={k.pipelineValue} />} hint={`${k.openDeals} affaire${k.openDeals > 1 ? 's' : ''} ouverte${k.openDeals > 1 ? 's' : ''}`} href="/app/crm" />
           <Tile ic={<Trophy size={18} />} label="Clients acquis" value={k.won} hint={k.conversionRate === null ? 'aucune affaire clôturée' : `taux de conversion ${k.conversionRate} % (${k.lost} perdue${k.lost > 1 ? 's' : ''})`} goal={goal?.won ? goal.won * months : undefined} cur={k.won} />
           <Tile ic={<BellRing size={18} />} label="Relances à faire" value={k.followUpsDue} hint={k.noNextAction ? `${k.noNextAction} affaire${k.noNextAction > 1 ? 's' : ''} sans prochaine action` : 'aujourd’hui ou en retard'} warn={k.followUpsDue > 0 || k.noNextAction > 0} href="/app/prospects?due=1" />
         </div>
 
-        <section className="card dash-funnel">
+        <section className="card cdash-funnel">
           <h2 className="card-title">De la prospection à la signature</h2>
-          <div className="dash-steps">
+          <div className="cdash-steps">
             <Step ic={<Users size={16} />} label="Prospects" value={k.prospects} sub={`+${k.newProspects} nouveau${k.newProspects > 1 ? 'x' : ''}`} goal={goal?.newProspects ? goal.newProspects * months : undefined} cur={k.newProspects} />
             <Step ic={<UserPlus size={16} />} label="Contactés" value={k.contacted} sub="sociétés ou affaires" />
             <Step ic={<Phone size={16} />} label="Appels" value={k.calls} />
@@ -91,7 +91,7 @@ export default function CrmDashboardPage() {
           </div>
         </section>
 
-        <div className="dash-two">
+        <div className="cdash-two">
           <section className="card">
             <h2 className="card-title">Évolution {data.period.unit === 'week' ? 'par semaine' : 'par mois'}</h2>
             <Chart series={data.series} unit={data.period.unit} />
@@ -100,7 +100,7 @@ export default function CrmDashboardPage() {
             <section className="card">
               <h2 className="card-title">Par commercial</h2>
               {data.byOwner.length === 0 ? <p className="muted">Pas encore d’activité commerciale notée sur la période.</p> : (
-                <div className="tbl-wrap"><table className="tbl dash-owner-tbl">
+                <div className="tbl-wrap"><table className="tbl cdash-owner-tbl">
                   <thead><tr><th>Commercial</th><th title="Prospects attribués">Prosp.</th><th>Appels</th><th>E-mails</th><th title="Rendez-vous et visites notés">RDV</th><th>Devis</th><th>Gagnées</th><th>CA signé</th><th>En cours</th></tr></thead>
                   <tbody>{data.byOwner.map((o) => (
                     <tr key={o.id} className="row-link" onClick={() => setOwner(o.id)}>
@@ -110,11 +110,11 @@ export default function CrmDashboardPage() {
                   ))}</tbody>
                 </table></div>
               )}
-              <p className="muted dash-note">Un devis compte pour le commercial de l’affaire de son chantier, sinon pour son auteur.</p>
+              <p className="muted cdash-note">Un devis compte pour le commercial de l’affaire de son chantier, sinon pour son auteur.</p>
             </section>
           )}
         </div>
-        <section className="card dash-later">
+        <section className="card cdash-later">
           <Target size={18} />
           <div><strong>Performances par campagne</strong> · arrivent avec les campagnes e-mail (phase 3) : envois, ouvertures, clics, réponses, rendez-vous et clients acquis par campagne.</div>
         </section>
@@ -126,19 +126,19 @@ export default function CrmDashboardPage() {
 function Tile({ ic, label, value, hint, goal, cur, money, strong, warn, href }: { ic: React.ReactNode; label: string; value: React.ReactNode; hint?: React.ReactNode; goal?: number; cur?: number; money?: boolean; strong?: boolean; warn?: boolean; href?: string }) {
   const body = (
     <>
-      <div className="dash-tile-head">{ic}<span>{label}</span></div>
-      <div className="dash-tile-value">{value}</div>
-      {hint && <div className="dash-tile-hint">{hint}</div>}
+      <div className="cdash-tile-head">{ic}<span>{label}</span></div>
+      <div className="cdash-tile-value">{value}</div>
+      {hint && <div className="cdash-tile-hint">{hint}</div>}
       {goal ? <Progress cur={cur ?? 0} goal={goal} money={money} /> : null}
     </>
   );
-  const cls = `card dash-tile${strong ? ' strong' : ''}${warn ? ' warn' : ''}`;
+  const cls = `card cdash-tile${strong ? ' strong' : ''}${warn ? ' warn' : ''}`;
   return href ? <Link href={href} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 function Step({ ic, label, value, sub, goal, cur }: { ic: React.ReactNode; label: string; value: number; sub?: React.ReactNode; goal?: number; cur?: number }) {
   return (
-    <div className="dash-step">
-      <div className="dash-step-head">{ic}<span>{label}</span></div>
+    <div className="cdash-step">
+      <div className="cdash-step-head">{ic}<span>{label}</span></div>
       <b>{value}</b>
       {sub && <small>{sub}</small>}
       {goal ? <Progress cur={cur ?? value} goal={goal} /> : null}
@@ -148,7 +148,7 @@ function Step({ ic, label, value, sub, goal, cur }: { ic: React.ReactNode; label
 function Progress({ cur, goal, money }: { cur: number; goal: number; money?: boolean }) {
   const pct = Math.min(100, Math.round((cur / goal) * 100));
   return (
-    <div className="dash-progress" title={`Objectif : ${money ? new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(goal) : goal}`}>
+    <div className="cdash-progress" title={`Objectif : ${money ? new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(goal) : goal}`}>
       <div><span style={{ width: `${pct}%` }} /></div><small>{pct} % de l’objectif</small>
     </div>
   );
@@ -160,14 +160,14 @@ function Chart({ series, unit }: { series: Dash['series']; unit: 'week' | 'month
   const maxAct = Math.max(1, ...series.map((s) => s.calls + s.emails + s.meetings));
   if (!series.length) return <p className="muted">Pas de données sur la période.</p>;
   return (
-    <div className="dash-chart" role="img" aria-label="Chiffre d’affaires signé et activité par période">
-      <div className="dash-legend"><span className="lg rev" /> CA signé <span className="lg act" /> Appels, e-mails, RDV</div>
-      <div className="dash-bars">
+    <div className="cdash-chart" role="img" aria-label="Chiffre d’affaires signé et activité par période">
+      <div className="cdash-legend"><span className="lg rev" /> CA signé <span className="lg act" /> Appels, e-mails, RDV</div>
+      <div className="cdash-bars">
         {series.map((s) => {
           const act = s.calls + s.emails + s.meetings;
           return (
-            <div key={s.key} className="dash-bar" title={`${fmtKey(s.key, unit)} · CA signé ${Math.round(s.revenue).toLocaleString('fr-BE')} € · ${s.calls} appels, ${s.emails} e-mails, ${s.meetings} RDV, ${s.quotes} devis, ${s.won} gagnée(s)`}>
-              <div className="dash-bar-stack">
+            <div key={s.key} className="cdash-bar" title={`${fmtKey(s.key, unit)} · CA signé ${Math.round(s.revenue).toLocaleString('fr-BE')} € · ${s.calls} appels, ${s.emails} e-mails, ${s.meetings} RDV, ${s.quotes} devis, ${s.won} gagnée(s)`}>
+              <div className="cdash-bar-stack">
                 <span className="rev" style={{ height: `${(s.revenue / maxRev) * 100}%` }} />
                 <span className="act" style={{ height: `${(act / maxAct) * 40}%` }} />
               </div>
@@ -199,11 +199,11 @@ function GoalsModal({ current, owners, onClose, onSaved }: { current: Dash['obje
         <div className="modal-body" style={{ display: 'block' }}>
           <p className="muted">Par mois ; le tableau de bord les ramène à la période affichée (ex. ×3 pour un trimestre).</p>
           <h3 className="prospect-subtitle">Toute l’équipe</h3>
-          <div className="dash-goal-grid">{fields.map(([key, label]) => <label key={key} className="field"><span>{label}</span><input className="input" type="number" min={0} value={team[key] ?? ''} onChange={(e) => setTeam({ ...team, [key]: num(e.target.value) })} /></label>)}</div>
+          <div className="cdash-goal-grid">{fields.map(([key, label]) => <label key={key} className="field"><span>{label}</span><input className="input" type="number" min={0} value={team[key] ?? ''} onChange={(e) => setTeam({ ...team, [key]: num(e.target.value) })} /></label>)}</div>
           {owners.filter((o) => o.role === 'sales').map((o) => (
             <div key={o.id}>
               <h3 className="prospect-subtitle">{o.name}</h3>
-              <div className="dash-goal-grid">{fields.filter(([k2]) => k2 !== 'newProspects').map(([key, label]) => <label key={key} className="field"><span>{label}</span><input className="input" type="number" min={0} value={per[o.id]?.[key] ?? ''} onChange={(e) => setPer({ ...per, [o.id]: { ...per[o.id], [key]: num(e.target.value) } })} /></label>)}</div>
+              <div className="cdash-goal-grid">{fields.filter(([k2]) => k2 !== 'newProspects').map(([key, label]) => <label key={key} className="field"><span>{label}</span><input className="input" type="number" min={0} value={per[o.id]?.[key] ?? ''} onChange={(e) => setPer({ ...per, [o.id]: { ...per[o.id], [key]: num(e.target.value) } })} /></label>)}</div>
             </div>
           ))}
           {err && <p className="state error" role="alert">{err}</p>}

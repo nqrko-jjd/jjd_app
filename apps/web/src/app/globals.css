@@ -3007,48 +3007,48 @@ tr.clickable:hover td { background: var(--surface-2); }
 .pimport > .card { padding: 1.2rem 1.3rem; }
 
 /* ---------------------------------------------------- CRM & Marketing : tableau de bord commercial */
-.dash-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
-.dash-filters .select { max-width: 220px; }
-.dash-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
-@media (max-width: 1100px) { .dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .dash-tiles { grid-template-columns: 1fr; } }
-.dash-tile { padding: 1rem 1.1rem; display: grid; gap: 0.3rem; color: var(--ink); text-decoration: none; }
-a.dash-tile:hover { border-color: var(--primary); }
-.dash-tile-head { display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; color: var(--ink-2); font-weight: 600; }
-.dash-tile-value { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.01em; }
-.dash-tile-hint { font-size: 0.8rem; color: var(--ink-3); }
-.dash-tile.strong { background: var(--primary); color: #fff; border-color: var(--primary); }
-.dash-tile.strong .dash-tile-head, .dash-tile.strong .dash-tile-hint { color: rgba(255,255,255,0.8); }
-.dash-tile.warn .dash-tile-value { color: var(--warn); }
-.dash-funnel { padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
-.dash-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
-@media (max-width: 1100px) { .dash-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .dash-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.dash-step { display: grid; gap: 0.2rem; align-content: start; padding: 0.75rem; border-radius: 12px; background: var(--surface-2); }
-.dash-step-head { display: flex; gap: 0.35rem; align-items: center; font-size: 0.78rem; color: var(--ink-2); font-weight: 600; }
-.dash-step b { font-size: 1.45rem; }
-.dash-step small { color: var(--ink-3); font-size: 0.75rem; }
-.dash-progress { display: grid; gap: 3px; margin-top: 4px; }
-.dash-progress > div { height: 6px; border-radius: 99px; background: rgba(0,0,0,0.08); overflow: hidden; }
-.dash-progress > div > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
-.dash-tile.strong .dash-progress > div { background: rgba(255,255,255,0.25); }
-.dash-tile.strong .dash-progress > div > span { background: #fff; }
-.dash-progress small { font-size: 0.72rem; opacity: 0.8; }
-.dash-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; margin-bottom: 1rem; }
-@media (max-width: 1100px) { .dash-two { grid-template-columns: 1fr; } }
-.dash-two > .card { padding: 1.1rem 1.2rem; }
-.dash-owner-tbl td, .dash-owner-tbl th { white-space: nowrap; }
-.dash-note { font-size: 0.78rem; margin: 0.6rem 0 0; }
-.dash-chart { display: grid; gap: 0.6rem; }
-.dash-legend { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: var(--ink-2); }
-.dash-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 0.4rem; }
-.dash-legend .lg.rev, .dash-bar-stack .rev { background: var(--primary); }
-.dash-legend .lg.act, .dash-bar-stack .act { background: #c9a96b; }
-.dash-bars { display: flex; align-items: flex-end; gap: 6px; height: 200px; overflow-x: auto; padding-bottom: 2px; }
-.dash-bar { flex: 1 0 26px; max-width: 72px; display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 4px; text-align: center; }
-.dash-bar-stack { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 170px; }
-.dash-bar-stack span { width: 42%; min-height: 2px; border-radius: 4px 4px 0 0; }
-.dash-bar small { font-size: 0.68rem; color: var(--ink-3); white-space: nowrap; }
-.dash-later { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.9rem 1.1rem; color: var(--ink-2); font-size: 0.88rem; }
-.dash-goal-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
-@media (max-width: 640px) { .dash-goal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cdash-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
+.cdash-filters .select { max-width: 220px; }
+.cdash-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
+@media (max-width: 1100px) { .cdash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cdash-tiles { grid-template-columns: 1fr; } }
+.cdash-tile { padding: 1rem 1.1rem; display: grid; gap: 0.3rem; color: var(--ink); text-decoration: none; }
+a.cdash-tile:hover { border-color: var(--primary); }
+.cdash-tile-head { display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; color: var(--ink-2); font-weight: 600; }
+.cdash-tile-value { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.01em; }
+.cdash-tile-hint { font-size: 0.8rem; color: var(--ink-3); }
+.cdash-tile.strong { background: var(--primary); color: #fff; border-color: var(--primary); }
+.cdash-tile.strong .cdash-tile-head, .cdash-tile.strong .cdash-tile-hint { color: rgba(255,255,255,0.8); }
+.cdash-tile.warn .cdash-tile-value { color: var(--warn); }
+.cdash-funnel { padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+.cdash-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
+@media (max-width: 1100px) { .cdash-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cdash-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cdash-step { display: grid; gap: 0.2rem; align-content: start; padding: 0.75rem; border-radius: 12px; background: var(--surface-2); }
+.cdash-step-head { display: flex; gap: 0.35rem; align-items: center; font-size: 0.78rem; color: var(--ink-2); font-weight: 600; }
+.cdash-step b { font-size: 1.45rem; }
+.cdash-step small { color: var(--ink-3); font-size: 0.75rem; }
+.cdash-progress { display: grid; gap: 3px; margin-top: 4px; }
+.cdash-progress > div { height: 6px; border-radius: 99px; background: rgba(0,0,0,0.08); overflow: hidden; }
+.cdash-progress > div > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.cdash-tile.strong .cdash-progress > div { background: rgba(255,255,255,0.25); }
+.cdash-tile.strong .cdash-progress > div > span { background: #fff; }
+.cdash-progress small { font-size: 0.72rem; opacity: 0.8; }
+.cdash-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; margin-bottom: 1rem; }
+@media (max-width: 1100px) { .cdash-two { grid-template-columns: 1fr; } }
+.cdash-two > .card { padding: 1.1rem 1.2rem; }
+.cdash-owner-tbl td, .cdash-owner-tbl th { white-space: nowrap; }
+.cdash-note { font-size: 0.78rem; margin: 0.6rem 0 0; }
+.cdash-chart { display: grid; gap: 0.6rem; }
+.cdash-legend { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: var(--ink-2); }
+.cdash-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 0.4rem; }
+.cdash-legend .lg.rev, .cdash-bar-stack .rev { background: var(--primary); }
+.cdash-legend .lg.act, .cdash-bar-stack .act { background: #c9a96b; }
+.cdash-bars { display: flex; align-items: flex-end; gap: 6px; height: 200px; overflow-x: auto; padding-bottom: 2px; }
+.cdash-bar { flex: 1 0 26px; max-width: 72px; display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 4px; text-align: center; }
+.cdash-bar-stack { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 170px; }
+.cdash-bar-stack span { width: 42%; min-height: 2px; border-radius: 4px 4px 0 0; }
+.cdash-bar small { font-size: 0.68rem; color: var(--ink-3); white-space: nowrap; }
+.cdash-later { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.9rem 1.1rem; color: var(--ink-2); font-size: 0.88rem; }
+.cdash-goal-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
+@media (max-width: 640px) { .cdash-goal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -14,6 +14,12 @@ import { insensitive } from '../lib/search.js';
 import { mailingEligibility, guessEmailKind } from '../lib/prospect-eligibility.js';
 import { findDuplicates, resetDuplicateIndex, emailKey } from '../lib/contact-duplicates.js';
 import { convertProspect } from '../lib/crm-sync.js';
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { readTableBuffer } from '../lib/table-io.js';
+import { IMPORT_FIELDS, suggestMapping, cleanRow, analyzeRows, importRows, undoImport } from '../lib/prospect-import.js';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 export const prospectsRouter = Router();
 const CAN = [...OFFICE, SALES] as const;
@@ -154,6 +160,70 @@ prospectsRouter.delete(
     const row = await prisma.marketingOptOut.delete({ where: { id: req.params.id } });
     await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'marketing_opt_out_removed', entity: 'marketingOptOut', entityId: row.id, meta: { email: row.email } } });
     res.json({ ok: true });
+  }),
+);
+
+/* ------------------------------------------------------------------ import Excel / CSV */
+
+/** 1. Lecture du fichier : colonnes, lignes (5 000 max) et correspondance proposée. Rien n'est enregistré. */
+prospectsRouter.post(
+  '/import/preview',
+  requireAuth(...CAN),
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(422, 'Fichier manquant.');
+    let rows: Record<string, string>[];
+    try { rows = readTableBuffer(req.file.buffer, req.file.originalname); } catch { throw new HttpError(422, 'Fichier illisible : envoyez un .xlsx ou un .csv.'); }
+    rows = rows.filter((r) => Object.values(r).some((v) => String(v ?? '').trim()));
+    if (!rows.length) throw new HttpError(422, 'Le fichier ne contient aucune ligne.');
+    if (rows.length > 5000) throw new HttpError(422, `Le fichier contient ${rows.length} lignes : 5 000 maximum par import.`);
+    const headers = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+    res.json({ fileName: req.file.originalname, headers, rows, mapping: suggestMapping(headers), fields: IMPORT_FIELDS.map((f) => ({ key: f.key, label: f.label })) });
+  }),
+);
+
+const importBody = z.object({
+  rows: z.array(z.record(z.string(), z.string().optional())).min(1).max(5000),
+  defaults: z.object({ category: z.string().nullish(), origin: z.string().nullish(), language: z.string().nullish() }).default({}),
+});
+
+/** 2. Vérification : valeurs normalisées, erreurs et doublons (base + fichier). */
+prospectsRouter.post(
+  '/import/analyze',
+  requireAuth(...CAN),
+  asyncHandler(async (req, res) => {
+    const d = importBody.parse(req.body);
+    const clean = d.rows.map((r, i) => cleanRow(r, i + 2, d.defaults)); // ligne 1 = en-têtes
+    res.json({ rows: await analyzeRows(clean) });
+  }),
+);
+
+/** 3. Import confirmé, ligne par ligne selon le choix (créer, compléter une fiche existante, ignorer). Annulable. */
+prospectsRouter.post(
+  '/import/commit',
+  requireAuth(...CAN),
+  asyncHandler(async (req, res) => {
+    const d = importBody.extend({
+      decisions: z.array(z.object({ line: z.number().int(), action: z.enum(['create', 'skip', 'merge']), targetId: z.string().optional() })),
+      ownerId: z.string().nullish(),
+      legalBasis: z.enum(['legitimate_interest', 'consent', 'client', 'none']).nullish(),
+    }).parse(req.body);
+    const clean = d.rows.map((r, i) => cleanRow(r, i + 2, d.defaults));
+    const batch = randomUUID();
+    const result = await importRows(clean, d.decisions, { batch, ownerId: d.ownerId ?? req.user!.id, legalBasis: d.legalBasis ?? null });
+    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'prospects_imported', entity: 'contact', meta: { batch, ...result, errors: result.errors.slice(0, 20) } } });
+    res.json({ batch, ...result });
+  }),
+);
+
+/** Annuler un import (seulement les fiches encore intactes : sans échange, affaire ni chantier). */
+prospectsRouter.delete(
+  '/import/:batch',
+  requireAuth(...CAN),
+  asyncHandler(async (req, res) => {
+    const r = await undoImport(req.params.batch!);
+    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'prospects_import_undone', entity: 'contact', meta: { batch: req.params.batch, ...r } } });
+    res.json(r);
   }),
 );
 

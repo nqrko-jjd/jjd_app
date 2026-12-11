@@ -33,7 +33,7 @@ function ProspectsInner() {
   const [interest, setInterest] = useState('');
   const [owner, setOwner] = useState(sp.get('owner') ?? '');
   const [type, setType] = useState(sp.get('type') ?? '');
-  const [sort, setSort] = useState('next');
+  const [sort, setSort] = useState(sp.get('sort') ?? 'next');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [creating, setCreating] = useState(false);

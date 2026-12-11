@@ -2983,3 +2983,25 @@ tr.clickable:hover td { background: var(--surface-2); }
 .prospect-newdeal .input:first-child { flex: 1 1 220px; }
 .prospect-page .banner { margin-bottom: 1rem; font-size: 0.88rem; }
 .state-inline { font-size: 0.88rem; color: var(--ink-2); margin: 0 0 0.8rem; }
+.pimport .back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); text-decoration: none; font-size: 0.85rem; margin-bottom: 0.6rem; }
+.pimport-steps { display: flex; gap: 0.4rem; list-style: none; padding: 0; margin: 0 0 1rem; flex-wrap: wrap; }
+.pimport-steps li { display: flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.8rem; border-radius: 999px; background: var(--surface-2); color: var(--ink-3); font-size: 0.85rem; }
+.pimport-steps li span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); font-weight: 700; font-size: 0.75rem; }
+.pimport-steps li.on { background: var(--primary); color: #fff; }
+.pimport-steps li.on span { color: var(--primary); }
+.pimport-steps li.done { color: var(--primary); }
+.pimport-drop { display: grid; justify-items: center; text-align: center; gap: 0.4rem; padding: 2.4rem 1.4rem; border: 2px dashed var(--line-strong); }
+.pimport-drop p { max-width: 560px; margin: 0; }
+.pimport-map { display: grid; gap: 0.45rem; margin: 0.6rem 0 0.4rem; }
+.pimport-map-row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 0.8rem; align-items: center; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 640px) { .pimport-map-row { grid-template-columns: 1fr; } }
+.pimport-sample { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pimport-summary { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; align-items: center; margin-bottom: 0.8rem; }
+.pimport-tbl td { vertical-align: top; }
+.pimport-tbl .select { min-width: 220px; }
+.pimport-skip td:not(:last-child) { opacity: 0.5; }
+.pimport-err { color: var(--crit); font-size: 0.82rem; display: flex; gap: 4px; align-items: center; }
+.pimport-dup { color: var(--warn); font-size: 0.82rem; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.pimport-ok { color: var(--ok); font-size: 0.82rem; display: inline-flex; gap: 4px; align-items: center; }
+.pimport-done { display: grid; justify-items: center; text-align: center; gap: 0.5rem; padding: 2rem; }
+.pimport > .card { padding: 1.2rem 1.3rem; }

@@ -8,7 +8,7 @@
  *   (prenom.nom@) ou un particulier demande un consentement ;
  * - base juridique inconnue ou « aucune » → non, à qualifier d'abord.
  */
-const GENERIC_LOCAL = /^(info|infos|contact|contacts|admin|administration|office|bureau|secretariat|secr[eé]tariat|accueil|hello|bonjour|mail|email|sales|vente|ventes|commercial|compta|comptabilite|comptabilité|facturation|invoices?|billing|gestion|syndic|syndics|immo|immobilier|technique|tech|support|service|services|team|equipe|direction|management|reception|general|algemeen|onthaal|boekhouding|kantoor)([._-]?\w{0,12})?$/i;
+const GENERIC_LOCAL = /^(info|infos|contact|contacts|admin|administration|office|bureau|secretariat|secr[eé]tariat|accueil|hello|bonjour|mail|email|sales|vente|ventes|commercial|compta|comptabilite|comptabilité|facturation|invoices?|billing|gestion|syndic|syndics|immo|immobilier|technique|tech|support|service|services|team|equipe|direction|management|reception|general|algemeen|onthaal|boekhouding|kantoor|projets?|projects?|devis|offres?|rh|jobs|newsletter|marketing)([._-]?\w{0,12})?$/i;
 
 /** Devine si une adresse est générique ou nominative (null : on ne sait pas, à qualifier). */
 export function guessEmailKind(email: string | null | undefined): 'generic' | 'nominative' | null {

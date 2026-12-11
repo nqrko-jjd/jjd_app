@@ -22,7 +22,7 @@ export async function prepareFoxZip(items: FoxEntry[], opts: { xml?: boolean; cu
   const root = await realpath(UPLOADS_DIR);
   const files: Record<string, Uint8Array> = {};
   // empreinte du PDF → facture qui l'a déjà fourni ; référence fournisseur+n° → empreinte de son PDF
-  const hashes = new Map<string, { label: string; ref: string }>(), references = new Map<string, { label: string; hash: string; ht: number | undefined }>();
+  const hashes = new Map<string, { label: string; ref: string; ht: number | undefined }>(), references = new Map<string, { label: string; hash: string; ht: number | undefined }>();
   let size = 0;
   for (const e of items) {
     const label = e.docNumber || e.id;
@@ -42,12 +42,15 @@ export async function prepareFoxZip(items: FoxEntry[], opts: { xml?: boolean; cu
     const ref = supplier && e.docNumber ? [supplier, e.direction, normalize(e.docNumber)].join('|') : '';
     const sameFile = hashes.get(hash);
     // plusieurs lignes d'UNE facture (répartie par chantier, import Excel ligne par ligne) : même PDF, même n° → le PDF part une seule fois
+    // … sauf si le montant est le même aussi : c'est alors la même facture saisie deux fois (mail + Peppol, Excel + PDF…)
+    if (sameFile && sameFile.ref === ref && sameFile.ht !== undefined && e.ht !== undefined && Math.abs(sameFile.ht - e.ht) < 0.01)
+      throw new HttpError(409, `${label} est saisie deux fois (même fournisseur, même n°, même montant, même PDF) : supprimez le doublon (bouton « Doublons seulement »), puis relancez l'export.`);
     if (sameFile && sameFile.ref === ref) continue;
     if (sameFile) throw new HttpError(409, `Le même PDF est joint à ${sameFile.label} et à ${label} : Fox les importerait deux fois. Ouvrez ces deux dépenses et corrigez le PDF de celle qui n'a pas le bon, ou supprimez le doublon.`);
     const sameRef = ref ? references.get(ref) : undefined;
     // même n° mais autre montant : deux pièces distinctes (ex. tickets de caisse où le « n° » lu est celui du magasin)
     if (sameRef && (sameRef.ht === undefined || e.ht === undefined || Math.abs(sameRef.ht - e.ht) < 0.01)) throw new HttpError(409, `${label} apparaît deux fois dans la sélection, avec deux PDF différents : Fox l'importerait deux fois. Gardez une seule des deux dépenses (bouton « Doublons seulement »), puis relancez l'export.`);
-    hashes.set(hash, { label, ref }); if (ref) references.set(ref, { label, hash, ht: e.ht });
+    hashes.set(hash, { label, ref, ht: e.ht }); if (ref) references.set(ref, { label, hash, ht: e.ht });
     const safe = (value: string) => value.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 90);
     const base = safe(e.contact?.name || e.supplierName || 'Fournisseur') + '_' + safe(label) + '_' + e.id;
     files[base + '.pdf'] = bytes;

@@ -115,7 +115,7 @@ function CrmInner() {
   return (
     <>
       <PageHead
-        eyebrow="Commercial"
+        eyebrow="CRM & Marketing"
         title="Pipeline"
         sub="Du premier contact à la signature"
         action={<button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} strokeWidth={2} /> Nouvelle affaire</button>}

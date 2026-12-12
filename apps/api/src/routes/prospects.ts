@@ -46,11 +46,8 @@ async function optedOut(emails: (string | null | undefined)[]): Promise<Set<stri
 
 /* ------------------------------------------------------------------ liste */
 
-prospectsRouter.get(
-  '/',
-  requireAuth(...CAN),
-  asyncHandler(async (req, res) => {
-    const q = req.query as Record<string, string | undefined>;
+/** Filtres de la liste Prospects (aussi utilisés par les campagnes : segments et « tous les résultats filtrés »). */
+export function prospectWhere(q: Record<string, string | undefined>, userId: string): Prisma.ContactWhereInput {
     const and: Prisma.ContactWhereInput[] = [
       // les prospects, et les clients qui ont un volet prospection (fidélisation, mailings)
       { OR: [{ type: 'prospect' }, { crmProfile: { isNot: null } }] },
@@ -66,7 +63,7 @@ prospectsRouter.get(
     if (q.language) pf.language = { in: q.language.split(',') };
     if (q.potential) pf.potential = { in: q.potential.split(',') };
     if (q.interest) pf.interests = { hasSome: q.interest.split(',') };
-    if (q.owner === 'me') pf.ownerId = req.user!.id;
+    if (q.owner === 'me') pf.ownerId = userId;
     else if (q.owner === 'none') pf.ownerId = null;
     else if (q.owner) pf.ownerId = q.owner;
     if (q.due === '1') { const end = new Date(); end.setHours(23, 59, 59, 999); pf.nextActionOn = { lte: end }; }
@@ -74,6 +71,16 @@ prospectsRouter.get(
     if (q.type === 'prospect') and.push({ type: 'prospect' });
     if (q.type === 'client') and.push({ type: { in: ['client', 'both'] } });
 
+  return { AND: and };
+}
+
+
+
+prospectsRouter.get(
+  '/',
+  requireAuth(...CAN),
+  asyncHandler(async (req, res) => {
+    const q = req.query as Record<string, string | undefined>;
     const page = Math.max(1, Number(q.page) || 1);
     const pageSize = Math.min(200, Math.max(10, Number(q.pageSize) || 50));
     const sort = q.sort ?? 'next';
@@ -82,7 +89,7 @@ prospectsRouter.get(
         : sort === 'recent' ? [{ createdAt: 'desc' }]
           : sort === 'last' ? [{ crmProfile: { lastInteractionAt: { sort: 'desc', nulls: 'last' } } }]
             : [{ crmProfile: { nextActionOn: { sort: 'asc', nulls: 'last' } } }, { name: 'asc' }];
-    const where: Prisma.ContactWhereInput = { AND: and };
+    const where = prospectWhere(q, req.user!.id);
     const [items, totalCount] = await Promise.all([
       prisma.contact.findMany({
         where, orderBy, skip: (page - 1) * pageSize, take: pageSize,

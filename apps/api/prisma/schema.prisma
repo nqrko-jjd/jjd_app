@@ -690,6 +690,41 @@ model CrmStageChange {
   @@index([toStage, at])
 }
 
+/** Segment sauvegardé : des filtres de la liste Prospects, rejoués à chaque usage (la liste suit les fiches). */
+model MarketingSegment {
+  id          String   @id @default(cuid())
+  name        String
+  filters     Json // mêmes clés que /api/prospects : category, region, language, status, owner, interest, potential, type, q
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/**
+ * Campagne e-mail — BROUILLON UNIQUEMENT à ce stade : aucun champ d'envoi, de planification ni de file d'attente.
+ * L'envoi (prestataire, boîtes, planification, automatisations) fera l'objet d'un lot séparé et autorisé à part.
+ */
+model MarketingCampaign {
+  id          String   @id @default(cuid())
+  name        String
+  status      String   @default("draft") // draft (seul état possible pour l'instant)
+  audience    Json // { mode: 'ids' | 'filters' | 'segment', ids?, filters?, segmentId?, include?: 'all' | 'generic' }
+  senderName  String   @default("JJD Consult")
+  senderEmail String   @default("info@jjd-consult.be")
+  replyTo     String?
+  languages   String[] @default(["fr"])
+  content     Json // { fr: { subject, preheader, heading, intro, paragraphs[], bullets[], ctaLabel, ctaUrl, closing }, nl: …, en: … }
+  templateKey String?
+  version     Int      @default(1) // enregistrement concurrent : refusé si la version envoyée n'est plus la dernière
+  clientKey   String?  @unique // idempotence de la création (double clic, réseau)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, updatedAt])
+}
+
 /** Liste d'opposition centrale : plus aucun mailing vers cette adresse, quelle que soit la fiche (désinscription, demande, plainte). */
 model MarketingOptOut {
   id        String   @id @default(cuid())

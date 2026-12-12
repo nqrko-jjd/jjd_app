@@ -2929,9 +2929,9 @@ tr.clickable:hover td { background: var(--surface-2); }
 .prospect-tbl .sel-col input { width: 18px; height: 18px; }
 .prospect-type { margin-left: 0.4rem; font-size: 0.7rem; vertical-align: middle; }
 .prospect-elig-ic { display: inline-flex; }
-.prospect-tbl-wrap { overflow-x: auto; }
+.prospect-tbl-wrap { overflow-x: auto; max-width: 100%; position: relative; }
 .prospect-tbl { min-width: 860px; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.sr-only { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @media (max-width: 720px) {
   .prospect-filters { display: grid; grid-template-columns: 1fr 1fr; }
   .prospect-filters > .input { grid-column: 1 / -1; max-width: none; }

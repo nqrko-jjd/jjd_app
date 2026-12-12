@@ -87,7 +87,7 @@ async function salesContext(userId: string | null) {
 
 campaignsRouter.get('/templates', requireAuth(...CAN), (_req, res) => {
   res.json({
-    templates: Object.entries(TEMPLATES).map(([key, t]) => ({ key, label: t.label, languages: Object.keys(t.content) })),
+    templates: Object.entries(TEMPLATES).map(([key, t]) => ({ key, label: t.label, languages: Object.keys(t.content), content: t.content })),
     variables: VARIABLES.map((v) => ({ key: v.key, label: v.label, fallback: v.fallback.fr })),
   });
 });

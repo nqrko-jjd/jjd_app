@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutGrid, LayoutDashboard, Building2, CalendarDays, ListChecks, Clock, TrendingUp, FileText, Wallet, CreditCard,
   BarChart3, Euro, Warehouse, Contact, Users, UserRound, Truck, Wrench, Package, ScanLine, Flag, Settings, ExternalLink,
-  MessageSquare, ClipboardList, BellRing, Search, ChevronDown, ChevronLeft, ChevronRight, X, Menu, LogOut, Sparkles, type LucideIcon,
+  MessageSquare, ClipboardList, BellRing, Search, ChevronDown, ChevronLeft, ChevronRight, X, Menu, LogOut, Sparkles, Megaphone, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useApi } from '@/lib/use-api';
@@ -45,6 +45,7 @@ const SALES_NAV: Group[] = [
     items: [
       { href: '/app/crm/tableau-de-bord', label: 'Tableau de bord', ic: LayoutDashboard },
       { href: '/app/prospects', label: 'Prospects', ic: Contact },
+      { href: '/app/campagnes', label: 'Campagnes', ic: Megaphone },
       { href: '/app/crm', label: 'Pipeline', ic: TrendingUp },
       { href: '/app/documents', label: 'Devis', ic: FileText },
     ],
@@ -116,6 +117,7 @@ const NAV: Group[] = [
   { title: 'CRM & Marketing', ic: TrendingUp, items: [
     { href: '/app/crm/tableau-de-bord', label: 'Tableau de bord commercial', ic: LayoutDashboard },
     { href: '/app/prospects', label: 'Prospects', ic: Contact },
+    { href: '/app/campagnes', label: 'Campagnes', ic: Megaphone },
     { href: '/app/crm', label: 'Pipeline', ic: TrendingUp },
     { href: '/app/documents', label: 'Devis & factures', ic: FileText, roles: ['admin', 'office'] },
     { href: '/app/avancements', label: 'États d’avancement', ic: ListChecks, roles: ['admin', 'office'] },

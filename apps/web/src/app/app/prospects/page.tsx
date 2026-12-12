@@ -2,8 +2,9 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, Upload, Phone, Mail, CalendarClock, ShieldCheck, ShieldAlert, SlidersHorizontal, X, Send } from 'lucide-react';
+import { Plus, Upload, Phone, Mail, CalendarClock, ShieldCheck, ShieldAlert, SlidersHorizontal, X, Send, Bookmark } from 'lucide-react';
 import { useApi } from '@/lib/use-api';
+import { api } from '@/lib/api';
 import { PageHead, formatDateBE } from '@/lib/ui';
 import { SkeletonRows, ErrorState } from '@/components/States';
 import { PaginationBar } from '@/components/PaginationBar';
@@ -51,6 +52,8 @@ function ProspectsInner() {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allFiltered, setAllFiltered] = useState(false);
+  const [segName, setSegName] = useState<string | null>(null);
+  const [segMsg, setSegMsg] = useState('');
   const set = (patch: Partial<Filters>) => { setF((cur) => ({ ...cur, page: 1, ...patch })); setSelected(new Set()); setAllFiltered(false); };
   useEffect(() => { const t = setTimeout(() => { if (qInput !== f.q) set({ q: qInput }); }, 250); return () => clearTimeout(t); }, [qInput]); // eslint-disable-line react-hooks/exhaustive-deps
   // l'adresse suit les filtres (replace : pas une entrée d'historique par frappe)
@@ -79,6 +82,17 @@ function ProspectsInner() {
   const pageIds = data?.items.map((c) => c.id) ?? [];
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const selCount = allFiltered ? (data?.totalCount ?? 0) : selected.size;
+
+  async function saveSegment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!segName?.trim()) return;
+    const filters: Record<string, string> = {};
+    for (const k of FILTER_KEYS) if (f[k]) filters[k] = f[k];
+    try {
+      await api('/api/campaigns/segments', { method: 'POST', body: { name: segName.trim(), filters } });
+      setSegMsg(`Segment « ${segName.trim()} » enregistré : il sera recalculé à chaque utilisation.`); setSegName(null);
+    } catch (err) { setSegMsg(err instanceof Error ? err.message : 'Enregistrement impossible.'); }
+  }
 
   function startCampaign() {
     // la sélection part vers le brouillon de campagne : la liste des fiches cochées, ou les filtres pour « tous les résultats »
@@ -138,8 +152,19 @@ function ProspectsInner() {
             </button>
           ))}
           <button type="button" className="btn ghost small" onClick={() => { setQInput(''); set({ ...EMPTY }); }}>Réinitialiser</button>
+          {segName === null
+            ? <button type="button" className="btn ghost small" onClick={() => { setSegMsg(''); setSegName(''); }}><Bookmark size={13} aria-hidden /> Enregistrer comme segment</button>
+            : (
+              <form className="prospect-seg-form" onSubmit={saveSegment}>
+                <label className="sr-only" htmlFor="seg-name">Nom du segment</label>
+                <input id="seg-name" className="input" autoFocus value={segName} placeholder="ex. Syndics Bruxelles" onChange={(e) => setSegName(e.target.value)} />
+                <button className="btn primary small" disabled={segName.trim().length < 2}>Enregistrer</button>
+                <button type="button" className="btn ghost small" onClick={() => setSegName(null)}>Annuler</button>
+              </form>
+            )}
         </div>
       )}
+      {segMsg && <p className="muted" role="status" style={{ fontSize: '0.85rem', margin: '0 0 0.6rem' }}>{segMsg}</p>}
 
       {loading && !data && <SkeletonRows />}
       {error && !loading && <ErrorState message={`Impossible de charger les prospects : ${error}`} onRetry={reload} />}

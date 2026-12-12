@@ -2920,10 +2920,23 @@ tr.clickable:hover td { background: var(--surface-2); }
 .prospect-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; }
 .prospect-filters > .input { flex: 1 1 260px; max-width: 360px; }
 .prospect-filters > .select { flex: 0 1 200px; }
-.prospect-more { position: relative; }
-.prospect-more > summary { list-style: none; cursor: pointer; }
-.prospect-more > summary::-webkit-details-marker { display: none; }
-.prospect-more-body { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; gap: 0.45rem; width: 260px; padding: 0.8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 40, 30, 0.14); }
+.prospect-more-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.6rem 0.8rem; padding: 0.9rem 1rem; margin: -0.4rem 0 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.prospect-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: -0.3rem 0 1rem; }
+.prospect-chip { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; font-size: 0.8rem; padding: 0.25rem 0.6rem; border-radius: 999px; border: 1px solid var(--primary); background: var(--surface); color: var(--primary); cursor: pointer; }
+.prospect-chip:hover, .prospect-chip:focus-visible { background: var(--primary); color: #fff; }
+.prospect-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.8rem; margin-bottom: 0.6rem; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.88rem; }
+.prospect-tbl .sel-col { width: 36px; padding-right: 0; }
+.prospect-tbl .sel-col input { width: 18px; height: 18px; }
+.prospect-type { margin-left: 0.4rem; font-size: 0.7rem; vertical-align: middle; }
+.prospect-elig-ic { display: inline-flex; }
+.prospect-tbl-wrap { overflow-x: auto; }
+.prospect-tbl { min-width: 860px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 720px) {
+  .prospect-filters { display: grid; grid-template-columns: 1fr 1fr; }
+  .prospect-filters > .input { grid-column: 1 / -1; max-width: none; }
+  .prospect-filters > .select, .prospect-filters > .btn { max-width: none; width: 100%; }
+}
 .prospect-tbl td { vertical-align: top; }
 .prospect-sub { font-size: 0.78rem; margin-top: 2px; }
 .prospect-quick { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 4px; font-size: 0.8rem; }
@@ -3009,6 +3022,8 @@ tr.clickable:hover td { background: var(--surface-2); }
 /* ---------------------------------------------------- CRM & Marketing : tableau de bord commercial */
 .cdash-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
 .cdash-filters .select { max-width: 220px; }
+.cdash-filters .seg { max-width: 100%; overflow-x: auto; }
+@media (max-width: 720px) { .cdash-filters .select { max-width: none; flex: 1 1 100%; } }
 .cdash-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
 @media (max-width: 1100px) { .cdash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cdash-tiles { grid-template-columns: 1fr; } }
@@ -3021,7 +3036,7 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .cdash-tile.strong .cdash-tile-head, .cdash-tile.strong .cdash-tile-hint { color: rgba(255,255,255,0.8); }
 .cdash-tile.warn .cdash-tile-value { color: var(--warn); }
 .cdash-funnel { padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
-.cdash-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
+.cdash-steps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.5rem; }
 @media (max-width: 1100px) { .cdash-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cdash-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cdash-step { display: grid; gap: 0.2rem; align-content: start; padding: 0.75rem; border-radius: 12px; background: var(--surface-2); }
@@ -3035,7 +3050,13 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .cdash-tile.strong .cdash-progress > div > span { background: #fff; }
 .cdash-progress small { font-size: 0.72rem; opacity: 0.8; }
 .cdash-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; margin-bottom: 1rem; }
-@media (max-width: 1100px) { .cdash-two { grid-template-columns: 1fr; } }
+.cdash-two > * { min-width: 0; }
+.cdash-two .tbl-wrap { overflow-x: auto; }
+.cdash-scope { font-size: 0.82rem; color: var(--ink-2); margin: -0.4rem 0 1rem; }
+.cdash-src { display: block; font-size: 0.7rem; color: var(--ink-3); margin-top: 2px; }
+.cdash-tile.strong .cdash-src { color: rgba(255,255,255,0.7); }
+.cdash-na { font-size: 0.95rem; font-weight: 600; color: var(--ink-3); }
+@media (max-width: 1100px) { .cdash-two { grid-template-columns: minmax(0, 1fr); } }
 .cdash-two > .card { padding: 1.1rem 1.2rem; }
 .cdash-owner-tbl td, .cdash-owner-tbl th { white-space: nowrap; }
 .cdash-note { font-size: 0.78rem; margin: 0.6rem 0 0; }
@@ -3061,3 +3082,19 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .commercial-panel dt { font-size: 0.75rem; color: var(--ink-3); }
 .commercial-panel dd { margin: 0; font-size: 0.9rem; }
 .commercial-panel-actions { gap: 0.5rem; flex-wrap: wrap; }
+
+/* Pipeline : barre en deux groupes (statut / filtres) et liste sur écran étroit */
+.crm-toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: center; }
+.crm-toolbar-group { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.crm-toolbar-group.crm-filters { padding-left: 1.2rem; border-left: 1px solid var(--line); }
+.crm-toolbar-group .input { max-width: 260px; }
+.crm-toolbar-group .select { max-width: 220px; }
+.crm-toolbar-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.crm-mobile { display: grid; gap: 0.8rem; }
+.crm-mobile-list { display: grid; gap: 0.6rem; }
+.crm-mobile-list .kanban-card { cursor: default; }
+@media (max-width: 720px) {
+  .crm-toolbar-group.crm-filters { padding-left: 0; border-left: 0; padding-top: 0.6rem; border-top: 1px solid var(--line); width: 100%; }
+  .crm-toolbar-group .input, .crm-toolbar-group .select { max-width: none; flex: 1 1 100%; }
+  .crm-kpis { grid-template-columns: 1fr 1fr !important; }
+}

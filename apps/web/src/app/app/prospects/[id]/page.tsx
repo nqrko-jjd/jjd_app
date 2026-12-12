@@ -49,6 +49,9 @@ export default function ProspectPage() {
   const owners = useApi<{ items: Owner[] }>('/api/prospects/owners').data?.items ?? [];
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  // retour vers la liste avec ses filtres et sa page (paramètre ?back= posé par la liste)
+  const [backHref, setBackHref] = useState('/app/prospects');
+  useEffect(() => { const b = new URLSearchParams(window.location.search).get('back'); if (b && b.startsWith('/app/prospects')) setBackHref(b); }, []);
 
   async function run(fn: () => Promise<unknown>, ok?: string) {
     setBusy(true); setMsg('');
@@ -66,7 +69,7 @@ export default function ProspectPage() {
 
   return (
     <div className="prospect-page">
-      <Link href="/app/prospects" className="back-link"><ArrowLeft size={15} /> Prospects</Link>
+      <Link href={backHref} className="back-link"><ArrowLeft size={15} aria-hidden /> Prospects</Link>
       <header className="card prospect-hero">
         <div className="prospect-hero-main">
           <span className="eyebrow-mini">{p.category ? CRM_CLIENT_TYPE_LABEL[p.category as keyof typeof CRM_CLIENT_TYPE_LABEL] : 'Société'}{c.city ? ` · ${c.city}` : ''}</span>

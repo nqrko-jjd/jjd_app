@@ -78,6 +78,10 @@ function CrmInner() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
   const [editingStages, setEditingStages] = useState(false);
+  // écran étroit : la pipeline devient une liste avec choix de l'étape (les colonnes n'y tiennent pas)
+  const [narrow, setNarrow] = useState(false);
+  const [mobileStage, setMobileStage] = useState('');
+  useEffect(() => { const m = window.matchMedia('(max-width: 720px)'); const on = () => setNarrow(m.matches); on(); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, []);
   const { user } = useAuth();
 
   async function move(id: string, stage: string) {
@@ -112,6 +116,43 @@ function CrmInner() {
     { name: 'note', label: 'Besoin et points à clarifier', type: 'textarea', full: true },
   ];
 
+  const renderCard = (o: Opp, draggable = true) => {
+                      const st = dueState(o.nextActionOn);
+                      const last = o.activities?.[0];
+                      return (
+                        <div key={o.id} className={`kanban-card${dragId === o.id ? ' dragging' : ''}`} aria-busy={moving === o.id}
+                          draggable={draggable && moving === null}
+                          onDragStart={(e) => { e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; setDragId(o.id); }}
+                          onDragEnd={() => { setDragId(null); setOverCol(null); }}>
+                          <div className="crm-card-top">
+                            <span className="eyebrow-mini">{o.contact?.name ?? o.acp?.name ?? 'Client à préciser'}</span>
+                            {o.clientType && <span className="chip">{CRM_CLIENT_TYPE_LABEL[o.clientType]}</span>}
+                          </div>
+                          <button type="button" className="crm-card-title" onClick={() => setOpenId(o.id)}>{o.title}</button>
+                          <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
+                            {o.urgent && <span className="badge crit" style={{ fontSize: '0.68rem' }}>Urgent</span>}
+                            {o.source && <span className="badge plain" style={{ fontSize: '0.68rem' }}>{o.source === 'email-ia' ? '🤖 Mail (à vérifier)' : sourceLabel(o.source)}</span>}
+                            {o.worksite && <a className="badge" style={{ fontSize: '0.68rem' }} href={`/app/chantiers/${o.worksite.id}`}>🏗 {o.worksite.ref}</a>}
+                            {o.photos.length > 0 && <span className="badge plain" style={{ fontSize: '0.68rem' }}>📷 {o.photos.length}</span>}
+                          </div>
+                          {o.estimatedValue != null && <div className="amount"><Money value={o.estimatedValue} /></div>}
+                          {o.nextActionOn ? (
+                            <div className={`crm-next ${st}`}>
+                              <CalendarClock size={13} /> {st === 'today' ? 'Aujourd’hui' : formatDateBE(o.nextActionOn)}{o.nextActionNote ? ` · ${o.nextActionNote}` : ''}
+                            </div>
+                          ) : <div className="crm-next none">Pas de prochaine action</div>}
+                          {last && <div className="muted" style={{ fontSize: '0.74rem', marginTop: '0.3rem' }}>{ACT_ICON[last.kind]} {CRM_ACTIVITY_LABEL[last.kind]} {ago(last.at)}</div>}
+                          <div className="crm-card-actions">
+                            {o.contact?.phone && <a className="btn ghost small" href={`tel:${o.contact.phone}`} title={o.contact.phone}><Phone size={14} /></a>}
+                            {o.contact?.email && <a className="btn ghost small" href={`mailto:${o.contact.email}`} title={o.contact.email}><Mail size={14} /></a>}
+                            <select className="select" aria-label={`Étape : ${o.title}`} disabled={moving !== null} value={o.stage} onChange={(e) => move(o.id, e.target.value)}>
+                              {CRM_OPEN_STAGES.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                      );
+  };
+
   return (
     <>
       <PageHead
@@ -134,22 +175,28 @@ function CrmInner() {
       {editingStages && data?.stages && <StagesModal stages={data.stages} onClose={() => setEditingStages(false)} onSaved={reload} />}
 
       <div className="crm-toolbar">
-        <div className="seg" role="tablist">
-          <button role="tab" aria-selected={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>En cours</button>
-          <button role="tab" aria-selected={view === 'closed'} className={view === 'closed' ? 'on' : ''} onClick={() => setView('closed')}>Clôturées</button>
-        </div>
-        {view === 'board' && <>
-          <div className="seg">
-            <button className={!mine ? 'on' : ''} onClick={() => setMine(false)}>Toutes</button>
-            <button className={mine ? 'on' : ''} onClick={() => setMine(true)}>Mes affaires</button>
+        <div className="crm-toolbar-group" role="group" aria-label="Statut des affaires">
+          <span className="crm-toolbar-label">Affaires</span>
+          <div className="seg" role="tablist" aria-label="Statut des affaires">
+            <button role="tab" aria-selected={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>En cours</button>
+            <button role="tab" aria-selected={view === 'closed'} className={view === 'closed' ? 'on' : ''} onClick={() => setView('closed')}>Clôturées</button>
           </div>
-          <input className="input" placeholder="Rechercher un client, un projet…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 260 }} />
-          <select className="select" value={type} onChange={(e) => setType(e.target.value)} style={{ maxWidth: 220 }}>
-            <option value="">Tous les types de client</option>
-            {CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}
-          </select>
-          {user?.role === 'admin' && <button className="btn ghost" onClick={() => setEditingStages(true)}>Étapes…</button>}
-        </>}
+        </div>
+        {view === 'board' && (
+          <div className="crm-toolbar-group crm-filters" role="group" aria-label="Filtrer les affaires">
+            <span className="crm-toolbar-label">Filtrer</span>
+            <div className="seg" aria-label="Affaires de qui">
+              <button aria-pressed={!mine} className={!mine ? 'on' : ''} onClick={() => setMine(false)}>Toute l’équipe</button>
+              <button aria-pressed={mine} className={mine ? 'on' : ''} onClick={() => setMine(true)}>Mes affaires</button>
+            </div>
+            <input className="input" type="search" aria-label="Rechercher une affaire" placeholder="Rechercher un client, un projet…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select className="select" aria-label="Type de client" value={type} onChange={(e) => setType(e.target.value)}>
+              <option value="">Tous les types de client</option>
+              {CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}
+            </select>
+            {user?.role === 'admin' && <button className="btn ghost" onClick={() => setEditingStages(true)}>Étapes…</button>}
+          </div>
+        )}
       </div>
 
       {view === 'closed' ? <ClosedList onOpen={setOpenId} /> : <>
@@ -182,6 +229,21 @@ function CrmInner() {
               </section>
             )}
 
+            {narrow ? (
+              <div className="crm-mobile">
+                <label className="field"><span>Étape</span>
+                  <select className="select" value={mobileStage} onChange={(e) => setMobileStage(e.target.value)}>
+                    <option value="">Toutes les étapes ({columns.reduce((n, c) => n + c.items.length, 0)}) · par prochaine action</option>
+                    {columns.map((c) => <option key={c.stage} value={c.stage}>{stageLabel(c.stage)} ({c.items.length})</option>)}
+                  </select>
+                </label>
+                {(() => {
+                  const list = (mobileStage ? columns.filter((c) => c.stage === mobileStage) : columns).flatMap((c) => c.items)
+                    .sort((x, y) => (x.nextActionOn ?? '9999').localeCompare(y.nextActionOn ?? '9999'));
+                  return list.length ? <div className="crm-mobile-list">{list.map((o) => renderCard(o, false))}</div> : <p className="muted">Aucune affaire à cette étape.</p>;
+                })()}
+              </div>
+            ) : (
             <div className="kanban crm-board">
               {columns.map((col) => {
                 const total = col.items.reduce((s, o) => s + (o.estimatedValue ?? 0), 0);
@@ -193,46 +255,12 @@ function CrmInner() {
                     <h3>{stageLabel(col.stage)}<span>{col.items.length}</span></h3>
                     {total > 0 && <div className="total"><Money value={total} /></div>}
                     {col.items.length === 0 && <p className="muted" style={{ fontSize: '0.8rem' }}>Aucune affaire</p>}
-                    {col.items.map((o) => {
-                      const st = dueState(o.nextActionOn);
-                      const last = o.activities?.[0];
-                      return (
-                        <div key={o.id} className={`kanban-card${dragId === o.id ? ' dragging' : ''}`} aria-busy={moving === o.id}
-                          draggable={moving === null}
-                          onDragStart={(e) => { e.dataTransfer.setData('text/plain', o.id); e.dataTransfer.effectAllowed = 'move'; setDragId(o.id); }}
-                          onDragEnd={() => { setDragId(null); setOverCol(null); }}>
-                          <div className="crm-card-top">
-                            <span className="eyebrow-mini">{o.contact?.name ?? o.acp?.name ?? 'Client à préciser'}</span>
-                            {o.clientType && <span className="chip">{CRM_CLIENT_TYPE_LABEL[o.clientType]}</span>}
-                          </div>
-                          <button type="button" className="crm-card-title" onClick={() => setOpenId(o.id)}>{o.title}</button>
-                          <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
-                            {o.urgent && <span className="badge crit" style={{ fontSize: '0.68rem' }}>Urgent</span>}
-                            {o.source && <span className="badge plain" style={{ fontSize: '0.68rem' }}>{o.source === 'email-ia' ? '🤖 Mail (à vérifier)' : sourceLabel(o.source)}</span>}
-                            {o.worksite && <a className="badge" style={{ fontSize: '0.68rem' }} href={`/app/chantiers/${o.worksite.id}`}>🏗 {o.worksite.ref}</a>}
-                            {o.photos.length > 0 && <span className="badge plain" style={{ fontSize: '0.68rem' }}>📷 {o.photos.length}</span>}
-                          </div>
-                          {o.estimatedValue != null && <div className="amount"><Money value={o.estimatedValue} /></div>}
-                          {o.nextActionOn ? (
-                            <div className={`crm-next ${st}`}>
-                              <CalendarClock size={13} /> {st === 'today' ? 'Aujourd’hui' : formatDateBE(o.nextActionOn)}{o.nextActionNote ? ` · ${o.nextActionNote}` : ''}
-                            </div>
-                          ) : <div className="crm-next none">Pas de prochaine action</div>}
-                          {last && <div className="muted" style={{ fontSize: '0.74rem', marginTop: '0.3rem' }}>{ACT_ICON[last.kind]} {CRM_ACTIVITY_LABEL[last.kind]} {ago(last.at)}</div>}
-                          <div className="crm-card-actions">
-                            {o.contact?.phone && <a className="btn ghost small" href={`tel:${o.contact.phone}`} title={o.contact.phone}><Phone size={14} /></a>}
-                            {o.contact?.email && <a className="btn ghost small" href={`mailto:${o.contact.email}`} title={o.contact.email}><Mail size={14} /></a>}
-                            <select className="select" aria-label={`Étape : ${o.title}`} disabled={moving !== null} value={o.stage} onChange={(e) => move(o.id, e.target.value)}>
-                              {CRM_OPEN_STAGES.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}
-                            </select>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {col.items.map((o) => renderCard(o))}
                   </div>
                 );
               })}
             </div>
+            )}
           </>
         )}
       </>}

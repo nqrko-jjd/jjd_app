@@ -66,28 +66,30 @@ export default function CrmDashboardPage() {
         <select className="select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie"><option value="">Toutes catégories</option>{CRM_CLIENT_TYPES.map((t) => <option key={t} value={t}>{CRM_CLIENT_TYPE_LABEL[t]}</option>)}</select>
         <select className="select" value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Région"><option value="">Toutes régions</option>{PROSPECT_REGIONS.map((r) => <option key={r} value={r}>{PROSPECT_REGION_LABEL[r]}</option>)}</select>
       </div>
+      {data && <p className="cdash-scope" role="status">Période du {new Date(data.period.from).toLocaleDateString('fr-BE')} au {new Date(data.period.to).toLocaleDateString('fr-BE')} · {isSales ? 'vos chiffres' : owner ? `commercial : ${owners.find((o) => o.id === owner)?.name ?? '…'}` : 'toute l’équipe'}{category ? ` · ${CRM_CLIENT_TYPE_LABEL[category as keyof typeof CRM_CLIENT_TYPE_LABEL]}` : ''}{region ? ` · ${PROSPECT_REGION_LABEL[region as keyof typeof PROSPECT_REGION_LABEL]}` : ''}. Le CA potentiel et les relances sont des valeurs du jour, indépendantes de la période.</p>}
       {editGoals && data && <GoalsModal current={data.objectives} owners={owners} onClose={() => setEditGoals(false)} onSaved={reload} />}
 
       {loading && !data && <SkeletonRows />}
       {error && !loading && <ErrorState message={error} onRetry={reload} />}
       {k && data && <>
         <div className="cdash-tiles">
-          <Tile ic={<Euro size={18} />} label="Chiffre d’affaires signé" value={<Money value={k.revenue} />} hint="devis acceptés sur la période" goal={goal?.revenue ? goal.revenue * months : undefined} cur={k.revenue} money strong />
-          <Tile ic={<TrendingUp size={18} />} label="CA potentiel en cours" value={<Money value={k.pipelineValue} />} hint={`${k.openDeals} affaire${k.openDeals > 1 ? 's' : ''} ouverte${k.openDeals > 1 ? 's' : ''}`} href="/app/crm" />
-          <Tile ic={<Trophy size={18} />} label="Clients acquis" value={k.won} hint={k.conversionRate === null ? 'aucune affaire clôturée' : `taux de conversion ${k.conversionRate} % (${k.lost} perdue${k.lost > 1 ? 's' : ''})`} goal={goal?.won ? goal.won * months : undefined} cur={k.won} />
-          <Tile ic={<BellRing size={18} />} label="Relances à faire" value={k.followUpsDue} hint={k.noNextAction ? `${k.noNextAction} affaire${k.noNextAction > 1 ? 's' : ''} sans prochaine action` : 'aujourd’hui ou en retard'} warn={k.followUpsDue > 0 || k.noNextAction > 0} href="/app/prospects?due=1" />
+          <Tile ic={<Euro size={18} />} label="Chiffre d’affaires signé" value={<Money value={k.revenue} />} hint={owner || isSales ? 'devis acceptés, attribués au commercial' : 'tous les devis acceptés (avec ou sans affaire CRM)'} src="Source : devis, date d’acceptation" goal={goal?.revenue ? goal.revenue * months : undefined} cur={k.revenue} money strong />
+          <Tile ic={<TrendingUp size={18} />} label="CA potentiel en cours" value={<Money value={k.pipelineValue} />} hint={`${k.openDeals} affaire${k.openDeals > 1 ? 's' : ''} ouverte${k.openDeals > 1 ? 's' : ''}`} src="Source : pipeline, aujourd’hui (hors période)" href="/app/crm" />
+          <Tile ic={<Trophy size={18} />} label="Clients acquis" value={k.won} hint={k.conversionRate === null ? 'aucune affaire clôturée' : `taux de conversion ${k.conversionRate} % (${k.lost} perdue${k.lost > 1 ? 's' : ''})`} goal={goal?.won ? goal.won * months : undefined} cur={k.won} src="Source : historique des étapes (depuis le 11/12/2026)" />
+          <Tile ic={<BellRing size={18} />} label="Relances à faire" value={k.followUpsDue} hint={k.noNextAction ? `${k.noNextAction} affaire${k.noNextAction > 1 ? 's' : ''} sans prochaine action` : 'aujourd’hui ou en retard'} warn={k.followUpsDue > 0 || k.noNextAction > 0} src="Source : prospects et pipeline, aujourd’hui" href="/app/prospects?due=1" />
         </div>
 
         <section className="card cdash-funnel">
           <h2 className="card-title">De la prospection à la signature</h2>
           <div className="cdash-steps">
-            <Step ic={<Users size={16} />} label="Prospects" value={k.prospects} sub={`+${k.newProspects} nouveau${k.newProspects > 1 ? 'x' : ''}`} goal={goal?.newProspects ? goal.newProspects * months : undefined} cur={k.newProspects} />
-            <Step ic={<UserPlus size={16} />} label="Contactés" value={k.contacted} sub="sociétés ou affaires" />
-            <Step ic={<Phone size={16} />} label="Appels" value={k.calls} />
-            <Step ic={<Mail size={16} />} label="E-mails" value={k.emails} sub={k.repliesReceived === null ? 'réponses : avec les boîtes mail (phase 3)' : `${k.repliesReceived} réponses`} />
-            <Step ic={<Handshake size={16} />} label="Rendez-vous obtenus" value={k.meetingsObtained} sub={`${k.meetingsHeld} effectué${k.meetingsHeld > 1 ? 's' : ''}`} goal={goal?.meetings ? goal.meetings * months : undefined} cur={k.meetingsObtained} />
-            <Step ic={<FileText size={16} />} label="Devis envoyés" value={k.quotesSent} sub={<Money value={k.quotesSentValue} />} goal={goal?.quotes ? goal.quotes * months : undefined} cur={k.quotesSent} />
-            <Step ic={<Trophy size={16} />} label="Clients acquis" value={k.won} />
+            <Step ic={<Users size={16} />} label="Prospects" value={k.prospects} sub={`+${k.newProspects} nouveau${k.newProspects > 1 ? 'x' : ''}`} goal={goal?.newProspects ? goal.newProspects * months : undefined} cur={k.newProspects} src="fiches ; nouveaux = créés sur la période" />
+            <Step ic={<UserPlus size={16} />} label="Contactés" value={k.contacted} sub="sociétés ou affaires" src="journal des échanges" />
+            <Step ic={<Phone size={16} />} label="Appels" value={k.calls} src="journal des échanges" />
+            <Step ic={<Mail size={16} />} label="E-mails notés" value={k.emails} src="journal des échanges (pas encore la boîte mail)" />
+            <Step ic={<Mail size={16} />} label="Réponses reçues" value={k.repliesReceived} src={k.repliesReceived === null ? 'Indisponible : demande la connexion des boîtes mail' : 'boîtes mail'} />
+            <Step ic={<Handshake size={16} />} label="Rendez-vous obtenus" value={k.meetingsObtained} sub={`${k.meetingsHeld} effectué${k.meetingsHeld > 1 ? 's' : ''} (journal)`} goal={goal?.meetings ? goal.meetings * months : undefined} cur={k.meetingsObtained} src="étapes RDV, depuis le 11/12/2026" />
+            <Step ic={<FileText size={16} />} label="Devis envoyés" value={k.quotesSent} sub={<Money value={k.quotesSentValue} />} goal={goal?.quotes ? goal.quotes * months : undefined} cur={k.quotesSent} src="devis, date d’envoi" />
+            <Step ic={<Trophy size={16} />} label="Clients acquis" value={k.won} src="étapes, depuis le 11/12/2026" />
           </div>
         </section>
 
@@ -123,25 +125,27 @@ export default function CrmDashboardPage() {
   );
 }
 
-function Tile({ ic, label, value, hint, goal, cur, money, strong, warn, href }: { ic: React.ReactNode; label: string; value: React.ReactNode; hint?: React.ReactNode; goal?: number; cur?: number; money?: boolean; strong?: boolean; warn?: boolean; href?: string }) {
+function Tile({ ic, label, value, hint, src, goal, cur, money, strong, warn, href }: { ic: React.ReactNode; label: string; value: React.ReactNode; hint?: React.ReactNode; src?: string; goal?: number; cur?: number; money?: boolean; strong?: boolean; warn?: boolean; href?: string }) {
   const body = (
     <>
       <div className="cdash-tile-head">{ic}<span>{label}</span></div>
       <div className="cdash-tile-value">{value}</div>
       {hint && <div className="cdash-tile-hint">{hint}</div>}
+      {src && <small className="cdash-src">{src}</small>}
       {goal ? <Progress cur={cur ?? 0} goal={goal} money={money} /> : null}
     </>
   );
   const cls = `card cdash-tile${strong ? ' strong' : ''}${warn ? ' warn' : ''}`;
   return href ? <Link href={href} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
 }
-function Step({ ic, label, value, sub, goal, cur }: { ic: React.ReactNode; label: string; value: number; sub?: React.ReactNode; goal?: number; cur?: number }) {
+function Step({ ic, label, value, sub, src, goal, cur }: { ic: React.ReactNode; label: string; value: number | null; sub?: React.ReactNode; src?: string; goal?: number; cur?: number }) {
   return (
     <div className="cdash-step">
       <div className="cdash-step-head">{ic}<span>{label}</span></div>
-      <b>{value}</b>
+      {value === null ? <span className="cdash-na">Indisponible</span> : <b>{value}</b>}
       {sub && <small>{sub}</small>}
-      {goal ? <Progress cur={cur ?? value} goal={goal} /> : null}
+      {src && <small className="cdash-src">{src}</small>}
+      {goal ? <Progress cur={cur ?? value ?? 0} goal={goal} /> : null}
     </div>
   );
 }

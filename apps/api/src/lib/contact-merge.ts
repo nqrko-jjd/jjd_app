@@ -38,6 +38,23 @@ export async function mergeContacts(keepId: string, removeIds: string[], opts: {
   return prisma.$transaction(async (tx) => {
     const db = tx as unknown as Record<string, any>;
     const moved: Record<string, number> = {};
+    // volet prospection : un seul par fiche. Celui de la fiche conservée est complété avec ceux des doublons, qui sont
+    // ensuite retirés (sinon la boucle générique refuserait la fusion, la clé ne portant que sur le contact).
+    const keepProfile = await tx.crmProfile.findUnique({ where: { contactId: keepId } });
+    const otherProfiles = await tx.crmProfile.findMany({ where: { contactId: { in: ids } }, orderBy: { updatedAt: 'desc' } });
+    if (keepProfile && otherProfiles.length) {
+      const fill: Record<string, unknown> = {};
+      for (const k of ['category', 'bce', 'region', 'website', 'language', 'buildingsManaged', 'potential', 'potentialValue', 'ownerId', 'origin', 'emailKind', 'legalBasis', 'consentAt', 'consentSource', 'lastInteractionAt', 'nextActionOn', 'nextActionNote'] as const) {
+        if ((keepProfile as Record<string, unknown>)[k] == null) { const v = otherProfiles.map((p) => (p as Record<string, unknown>)[k]).find((x) => x != null); if (v != null) fill[k] = v; }
+      }
+      const interests = [...new Set([...keepProfile.interests, ...otherProfiles.flatMap((p) => p.interests)])];
+      const notes = [keepProfile.notes, ...otherProfiles.map((p) => p.notes)].filter((x) => x && x.trim()).join('\n\n') || null;
+      // une opposition (« ne plus contacter ») d'une des fiches vaut pour la fiche fusionnée
+      const dnc = keepProfile.doNotContact || otherProfiles.some((p) => p.doNotContact);
+      await tx.crmProfile.update({ where: { id: keepProfile.id }, data: { ...fill, interests, notes, doNotContact: dnc, ...(dnc ? { status: 'do_not_contact' } : {}) } });
+      await tx.crmProfile.deleteMany({ where: { id: { in: otherProfiles.map((p) => p.id) } } });
+      moved['CrmProfile.contactId'] = otherProfiles.length;
+    }
     for (const ref of contactReferences()) {
       const delegate = db[lower(ref.model)];
       const where = { [ref.field]: { in: ids } };
@@ -67,8 +84,10 @@ export async function mergeContacts(keepId: string, removeIds: string[], opts: {
     // notes : rien ne se perd — celle de la fiche supprimée est ajoutée à la suite de celle de la fiche conservée
     const extraNotes = removed.filter((r) => r.note && r.note.trim() && r.note.trim() !== (keep.note ?? '').trim()).map((r) => `[Fiche « ${r.name} » fusionnée] ${r.note!.trim()}`);
     if (extraNotes.length) patch.note = [keep.note?.trim(), ...extraNotes].filter(Boolean).join('\n\n');
-    const types = new Set([keep.type, ...removed.map((r) => r.type)]);
-    if (types.size > 1) patch.type = 'both';
+    // type : « prospect » cède devant client / fournisseur ; client + fournisseur => « both »
+    const real = new Set([keep.type, ...removed.map((r) => r.type)].filter((t) => t !== 'prospect'));
+    const nextType = !real.size ? 'prospect' : real.has('both') || (real.has('client') && real.has('supplier')) ? 'both' : [...real][0]!;
+    if (nextType !== keep.type) patch.type = nextType;
     const finalName = opts.name?.trim() || keep.name;
     if (finalName !== keep.name) { patch.name = finalName; patch.normalizedName = normalizeName(finalName); }
     if (Object.keys(patch).length) await tx.contact.update({ where: { id: keepId }, data: patch });

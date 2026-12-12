@@ -1,4 +1,5 @@
 'use client';
+import { CommercialPanel } from '@/components/prospects/CommercialPanel';
 import { tr } from '@/lib/ui-language';
 import { SkeletonRows, EmptyState, ErrorState } from '@/components/States';
 import { Fragment, use, useEffect, useState } from 'react';
@@ -416,6 +417,8 @@ export default function ContactDetail({ params }: { params: Promise<{ id: string
           <button className="btn" onClick={removeContact}>{tr("Supprimer")}</button>
         </div>
       </div>
+
+      <CommercialPanel contactId={c.id} contactType={c.type} />
 
       <div className="identity-dossier">
         <div>

@@ -3052,3 +3052,12 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .cdash-later { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.9rem 1.1rem; color: var(--ink-2); font-size: 0.88rem; }
 .cdash-goal-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
 @media (max-width: 640px) { .cdash-goal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Fiche contact : bloc « Suivi commercial » (lien avec la prospection) */
+.commercial-panel { padding: 1rem 1.2rem; margin-bottom: 1rem; display: grid; gap: 0.6rem; }
+.commercial-panel-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.commercial-panel-head h2 { font-size: 1rem; margin: 0; }
+.commercial-panel dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.5rem 1rem; margin: 0; }
+.commercial-panel dt { font-size: 0.75rem; color: var(--ink-3); }
+.commercial-panel dd { margin: 0; font-size: 0.9rem; }
+.commercial-panel-actions { gap: 0.5rem; flex-wrap: wrap; }

@@ -102,7 +102,7 @@ function CrmInner() {
 
   const createFields: FieldDef[] = [
     { name: 'title', label: 'Projet / besoin', required: true, full: true, placeholder: 'ex. Entretien courant de l’immeuble, salle de bain…' },
-    { name: 'contactId', label: 'Client', type: 'contact', contactTypeFilter: 'client', placeholder: 'Nom du client…' },
+    { name: 'contactId', label: 'Client ou prospect', type: 'contact', contactTypeFilter: 'client', placeholder: 'Nom du client ou du prospect…' },
     { name: 'clientType', label: 'Type de client', type: 'select', options: CRM_CLIENT_TYPES.map((t) => ({ value: t, label: CRM_CLIENT_TYPE_LABEL[t] })) },
     { name: 'acpId', label: 'Immeuble / ACP / projet (facultatif)', type: 'contact', contactTypeFilter: 'client', contactKindFilter: ['acp', 'developer'], placeholder: 'Nom de l’immeuble…' },
     { name: 'source', label: 'Origine', type: 'select', options: CRM_SOURCES.filter((s) => s.value !== 'email-ia' && s.value !== 'devis envoyé').map((s) => ({ value: s.value, label: s.label })) },
@@ -299,7 +299,7 @@ function DealPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
   };
   const editFields: FieldDef[] = useMemo(() => [
     { name: 'title', label: 'Projet / besoin', required: true, full: true },
-    { name: 'contactId', label: 'Client', type: 'contact', contactTypeFilter: 'client' },
+    { name: 'contactId', label: 'Client ou prospect', type: 'contact', contactTypeFilter: 'client' },
     { name: 'clientType', label: 'Type de client', type: 'select', options: CRM_CLIENT_TYPES.map((t) => ({ value: t, label: CRM_CLIENT_TYPE_LABEL[t] })) },
     { name: 'acpId', label: 'Immeuble / ACP / projet', type: 'contact', contactTypeFilter: 'client', contactKindFilter: ['acp', 'developer'] },
     { name: 'source', label: 'Origine', type: 'select', options: CRM_SOURCES.map((s) => ({ value: s.value, label: s.label })) },

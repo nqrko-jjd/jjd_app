@@ -17,7 +17,10 @@ function decode(s: string): string {
   return s
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'").replace(/&#10;/g, '\n').replace(/&#9;/g, '\t')
-    .replace(/&#xA;/g, '\n').replace(/&amp;/g, '&');
+    .replace(/&#xA;/g, '\n')
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&amp;/g, '&');
 }
 
 function colLetters(ref: string): string {
@@ -53,13 +56,18 @@ export function readXlsxBuffer(buf: Uint8Array): SheetData[] {
   const wb = get('xl/workbook.xml');
   const rels = get('xl/_rels/workbook.xml.rels');
   const relMap: Record<string, string> = {};
-  for (const rm of rels.matchAll(/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
-    relMap[rm[1]!] = rm[2]!.replace(/^\/?xl\//, '').replace(/^\//, '');
+  // l'ordre des attributs varie selon le logiciel (Excel : Id puis Target ; LibreOffice, Python… : Target puis Id)
+  for (const rm of rels.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+    const id = rm[1]!.match(/\bId="([^"]+)"/)?.[1];
+    const target = rm[1]!.match(/\bTarget="([^"]+)"/)?.[1];
+    if (id && target) relMap[id] = target.replace(/^\/?xl\//, '').replace(/^\//, '');
   }
   const sheets: { name: string; file: string }[] = [];
-  for (const sm of wb.matchAll(/<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)) {
-    const target = relMap[sm[2]!];
-    if (target) sheets.push({ name: decode(sm[1]!), file: `xl/${target}` });
+  for (const sm of wb.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    const nm = sm[1]!.match(/\bname="([^"]+)"/)?.[1];
+    const rid = sm[1]!.match(/\br:id="([^"]+)"/)?.[1];
+    const target = rid ? relMap[rid] : undefined;
+    if (nm && target) sheets.push({ name: decode(nm), file: `xl/${target}` });
   }
 
   const norm = (s: string) =>

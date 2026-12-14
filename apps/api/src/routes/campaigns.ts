@@ -132,7 +132,9 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
     audience: audienceSchema,
     templateKey: z.string().default('syndics_presentation'),
     languages: z.array(z.enum(LANGS)).max(3).optional(), // langues voulues quand il n'y a pas encore d'audience
+    ownerId: z.string().optional(), // bureau / direction : brouillon préparé pour un commercial (il le voit dans sa liste)
   }).parse(req.body);
+  const ownerId = d.ownerId && req.user!.role !== 'sales' ? d.ownerId : req.user!.id;
   // idempotence : un double envoi du même formulaire rend le brouillon déjà créé
   const prev = await prisma.marketingCampaign.findUnique({ where: { clientKey: d.clientKey } });
   if (prev) { res.json({ campaign: { id: prev.id }, existing: true }); return; }
@@ -145,7 +147,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
     data: {
       clientKey: d.clientKey, name: d.name || tpl.label, audience: d.audience, templateKey: d.templateKey,
       languages, content: Object.fromEntries(languages.map((l) => [l, tpl.content[l]])) as unknown as Prisma.InputJsonValue,
-      createdById: req.user!.id, updatedById: req.user!.id,
+      createdById: ownerId, updatedById: req.user!.id,
     },
   });
   await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'campaign_draft_created', entity: 'marketingCampaign', entityId: c.id } });
@@ -170,9 +172,11 @@ campaignsRouter.put('/:id', requireAuth(...CAN), asyncHandler(async (req, res) =
     replyTo: z.string().trim().max(200).nullish(),
     languages: z.array(z.enum(LANGS)).min(1).max(3).optional(),
     content: z.object({ fr: langContent.optional(), nl: langContent.optional(), en: langContent.optional() }).optional(),
+    ownerId: z.string().optional(), // commercial responsable (bureau / direction seulement)
   }).parse(req.body);
   const cur = await getOwned(req.params.id!, req.user!);
-  const { version, ...data } = d;
+  const { version, ownerId, ...rest } = d;
+  const data = { ...rest, ...(ownerId && req.user!.role !== 'sales' ? { createdById: ownerId } : {}) };
   // mise à jour conditionnelle : atomique, la version doit être encore celle que l'écran a lue
   const r = await prisma.marketingCampaign.updateMany({
     where: { id: cur.id, version },

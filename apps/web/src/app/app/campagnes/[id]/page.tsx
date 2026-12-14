@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Users, AtSign, Type, FileText, Eye, Monitor, Smartphone, AlertTriangle, Info, CheckCircle2, Copy, Trash2, Plus, X, RefreshCw } from 'lucide-react';
 import { useApi } from '@/lib/use-api';
+import { useAuth } from '@/lib/auth';
 import { api, ApiError } from '@/lib/api';
 import { formatDateBE } from '@/lib/ui';
 import { SkeletonRows, ErrorState } from '@/components/States';
@@ -13,7 +14,7 @@ interface LangContent { subject: string; preheader: string; heading: string; int
 interface Recipient { email: string; name: string | null; firstName: string | null; contactId: string; contactName: string; personId: string | null; kind: string; language: Lang; languageGuessed: boolean; reason: string; sources: { contactId: string; contactName: string }[] }
 interface Exclusion { contactId: string; contactName: string; name: string | null; email: string | null; code: string; reason: string }
 interface Audience { recipients: Recipient[]; excluded: Exclusion[]; ambiguities: { code: string; detail: string }[]; counts: { contacts: number; candidates: number; eligible: number; excluded: number; byLanguage: Record<string, number>; byReason: Record<string, number> } }
-interface Campaign { id: string; name: string; status: string; audience: { mode: string; ids?: string[]; filters?: string; segmentId?: string; include?: string }; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: Partial<Record<Lang, LangContent>>; version: number; updatedAt: string }
+interface Campaign { id: string; name: string; status: string; audience: { mode: string; ids?: string[]; filters?: string; segmentId?: string; include?: string }; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: Partial<Record<Lang, LangContent>>; version: number; updatedAt: string; createdById: string | null }
 interface Check { level: 'error' | 'warning' | 'info'; field: string; message: string }
 interface Detail { campaign: Campaign; audience: Audience; checks: Check[] }
 interface Tpl { key: string; label: string; content: Record<Lang, LangContent> }
@@ -42,6 +43,9 @@ export default function CampaignEditor() {
   const [conflict, setConflict] = useState('');
   const [err, setErr] = useState('');
   const [lang, setLang] = useState<Lang>('fr');
+  const { user } = useAuth();
+  const isSales = user?.role === 'sales';
+  const owners = useApi<{ items: { id: string; name: string }[] }>(isSales ? null : '/api/prospects/owners').data?.items ?? [];
 
   // le brouillon local suit le serveur tant qu'on n'a rien modifié (sinon on ne l'écrase jamais en silence)
   useEffect(() => { if (data && !dirty) { setDraft(data.campaign); setSavedAt(data.campaign.updatedAt); if (!data.campaign.languages.includes(lang)) setLang(data.campaign.languages[0] ?? 'fr'); } }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,7 +60,7 @@ export default function CampaignEditor() {
   async function save(extra?: Partial<Campaign>) {
     if (!draft) return;
     setSaving(true); setErr(''); setConflict('');
-    const body = { version: draft.version, name: draft.name, senderName: draft.senderName, senderEmail: draft.senderEmail, replyTo: draft.replyTo, languages: draft.languages, content: draft.content, audience: draft.audience, ...extra };
+    const body = { version: draft.version, ...(isSales || !draft.createdById ? {} : { ownerId: draft.createdById }), name: draft.name, senderName: draft.senderName, senderEmail: draft.senderEmail, replyTo: draft.replyTo, languages: draft.languages, content: draft.content, audience: draft.audience, ...extra };
     try {
       const r = await api<{ campaign: Campaign }>(`/api/campaigns/${id}`, { method: 'PUT', body });
       setDraft(r.campaign); setDirty(false); setSavedAt(r.campaign.updatedAt); reload();
@@ -170,6 +174,13 @@ export default function CampaignEditor() {
             <label className="field"><span>Nom de l’expéditeur</span><input className="input" value={draft.senderName} onChange={(e) => edit({ senderName: e.target.value })} /></label>
             <label className="field"><span>Adresse de l’expéditeur</span>
               <select className="select" value={draft.senderEmail} onChange={(e) => edit({ senderEmail: e.target.value })}>{[...new Set([draft.senderEmail, ...SENDERS])].map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+            {!isSales && (
+              <label className="field full"><span>Commercial responsable (voit ce brouillon dans sa liste)</span>
+                <select className="select" value={draft.createdById ?? ''} onChange={(e) => edit({ createdById: e.target.value || null })}>
+                  {!draft.createdById && <option value="">—</option>}
+                  {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select></label>
+            )}
             <label className="field full"><span>Réponses à (facultatif)</span><input className="input" type="email" value={draft.replyTo ?? ''} placeholder="ex. l’adresse du commercial" onChange={(e) => edit({ replyTo: e.target.value || null })} /></label>
           </div>
           <p className="muted" style={{ fontSize: '0.82rem' }}>L’adresse d’envoi devra être authentifiée (SPF, DKIM, DMARC) chez le prestataire choisi : ce réglage fera partie du lot « envoi ».</p>

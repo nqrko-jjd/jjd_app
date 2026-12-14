@@ -300,7 +300,7 @@ contactsRouter.post(
 /** Ouvre un accès au portail client pour ce contact (connexion par lien magique). */
 contactsRouter.post(
   '/:id/portal-access',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES), // le commercial ouvre aussi les accès portail de ses clients
   asyncHandler(async (req, res) => {
     const contact = await prisma.contact.findUnique({ where: { id: req.params.id }, include: { user: true, syndic: true, promoter: true } });
     if (!contact) throw new HttpError(404, 'Contact introuvable');

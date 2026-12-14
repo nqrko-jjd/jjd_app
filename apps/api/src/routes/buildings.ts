@@ -139,7 +139,7 @@ buildingsRouter.delete(
 
 buildingsRouter.get(
   '/:id/portal-users',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     const users = await prisma.user.findMany({
       where: { residentOfId: req.params.id, role: 'client' },
@@ -152,7 +152,7 @@ buildingsRouter.get(
 
 buildingsRouter.post(
   '/:id/portal-access',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES), // le commercial ouvre aussi les accès portail de ses clients
   asyncHandler(async (req, res) => {
     const building = await prisma.contact.findUnique({ where: { id: req.params.id } });
     if (!building) throw new HttpError(404, 'Immeuble introuvable');
@@ -175,7 +175,7 @@ buildingsRouter.post(
 
 buildingsRouter.delete(
   '/:id/portal-access/:userId',
-  requireAuth(...OFFICE),
+  requireAuth(...OFFICE, SALES),
   asyncHandler(async (req, res) => {
     await prisma.user.deleteMany({ where: { id: req.params.userId, residentOfId: req.params.id } });
     res.json({ ok: true });

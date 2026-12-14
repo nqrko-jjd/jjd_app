@@ -18,7 +18,7 @@ const CAN = [...OFFICE, SALES] as const;
 const LANGS = ['fr', 'nl', 'en'] as const;
 
 const audienceSchema = z.object({
-  mode: z.enum(['ids', 'filters', 'segment']),
+  mode: z.enum(['none', 'ids', 'filters', 'segment']), // none : brouillon de mail sans destinataires (choisis plus tard)
   ids: z.array(z.string()).max(5000).optional(),
   filters: z.string().max(2000).optional(), // la query string de la liste Prospects
   segmentId: z.string().optional(),
@@ -33,6 +33,7 @@ const langContent = z.object({
 
 /** Fiches de l'audience (ids cochés, filtres de la liste, ou segment sauvegardé). */
 async function loadAudience(a: Audience, userId: string): Promise<AudienceContact[]> {
+  if (a.mode === 'none') return [];
   let where: Prisma.ContactWhereInput;
   if (a.mode === 'ids') where = { id: { in: a.ids ?? [] } };
   else {
@@ -130,6 +131,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
     name: z.string().trim().max(160).default(''),
     audience: audienceSchema,
     templateKey: z.string().default('syndics_presentation'),
+    languages: z.array(z.enum(LANGS)).max(3).optional(), // langues voulues quand il n'y a pas encore d'audience
   }).parse(req.body);
   // idempotence : un double envoi du même formulaire rend le brouillon déjà créé
   const prev = await prisma.marketingCampaign.findUnique({ where: { clientKey: d.clientKey } });
@@ -137,7 +139,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
   const tpl = TEMPLATES[d.templateKey];
   if (!tpl) throw new HttpError(422, 'Modèle inconnu.');
   const sim = await simulate(d.audience, req.user!.id);
-  const languages = (LANGS.filter((l) => sim.counts.byLanguage[l]) as Lang[]);
+  const languages = (LANGS.filter((l) => sim.counts.byLanguage[l] || d.languages?.includes(l)) as Lang[]);
   if (!languages.length) languages.push('fr');
   const c = await prisma.marketingCampaign.create({
     data: {
@@ -153,7 +155,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
 campaignsRouter.get('/:id', requireAuth(...CAN), asyncHandler(async (req, res) => {
   const c = await getOwned(req.params.id!, req.user!);
   const sim = await simulate(c.audience as Audience, req.user!.id);
-  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: c.content as CampaignContent, eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage });
+  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: c.content as CampaignContent, eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' });
   res.json({ campaign: c, audience: sim, checks });
 }));
 

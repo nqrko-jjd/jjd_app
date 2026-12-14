@@ -7,7 +7,7 @@ import { SkeletonRows, ErrorState } from '@/components/States';
 
 interface Row { id: string; name: string; status: string; languages: string[]; updatedAt: string; audience: { mode: string; ids?: string[] } }
 
-const audienceLabel = (a: Row['audience']) => a.mode === 'ids' ? `${a.ids?.length ?? 0} société${(a.ids?.length ?? 0) > 1 ? 's' : ''} choisie${(a.ids?.length ?? 0) > 1 ? 's' : ''}` : a.mode === 'segment' ? 'Segment sauvegardé' : 'Résultats filtrés de la liste Prospects';
+const audienceLabel = (a: Row['audience']) => a.mode === 'ids' ? `${a.ids?.length ?? 0} société${(a.ids?.length ?? 0) > 1 ? 's' : ''} choisie${(a.ids?.length ?? 0) > 1 ? 's' : ''}` : a.mode === 'none' ? 'Pas encore de destinataires' : a.mode === 'segment' ? 'Segment sauvegardé' : 'Résultats filtrés de la liste Prospects';
 
 export default function CampaignsPage() {
   const { data, loading, error, reload } = useApi<{ items: Row[] }>('/api/campaigns');

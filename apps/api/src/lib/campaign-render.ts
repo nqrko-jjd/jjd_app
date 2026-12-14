@@ -56,6 +56,14 @@ export function fillVariables(text: string, lang: Lang, ctx: RenderContext) {
  * Le néerlandais et l'anglais sont des traductions à faire relire avant tout envoi.
  */
 export const TEMPLATES: Record<string, { label: string; content: Record<Lang, LangContent> }> = {
+  vierge: {
+    label: 'Mail vierge (à rédiger)',
+    content: {
+      fr: { subject: '', preheader: '', heading: '', intro: 'Bonjour {{prenom}},', paragraphs: [''], bullets: [], ctaLabel: '', ctaUrl: '', closing: 'Bien à vous,' },
+      nl: { subject: '', preheader: '', heading: '', intro: 'Beste {{prenom}},', paragraphs: [''], bullets: [], ctaLabel: '', ctaUrl: '', closing: 'Met vriendelijke groeten,' },
+      en: { subject: '', preheader: '', heading: '', intro: 'Dear {{prenom}},', paragraphs: [''], bullets: [], ctaLabel: '', ctaUrl: '', closing: 'Kind regards,' },
+    },
+  },
   syndics_presentation: {
     label: 'Syndics — Présentation JJD et portail démo',
     content: {
@@ -175,7 +183,7 @@ ${esc(foot.legal)}<br>${esc(foot.why)} <a href="${esc(unsubUrl)}" style="color:#
 
 export interface Check { level: 'error' | 'warning' | 'info'; field: string; message: string }
 
-export function checkCampaign(x: { name: string; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: CampaignContent; eligible: number; byLanguage: Record<string, number> }): Check[] {
+export function checkCampaign(x: { name: string; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: CampaignContent; eligible: number; byLanguage: Record<string, number>; noAudience?: boolean }): Check[] {
   const out: Check[] = [];
   const E = (field: string, message: string) => out.push({ level: 'error', field, message });
   const W = (field: string, message: string) => out.push({ level: 'warning', field, message });
@@ -183,7 +191,8 @@ export function checkCampaign(x: { name: string; senderName: string; senderEmail
   if (!x.senderName.trim()) E('senderName', 'Nom d’expéditeur manquant.');
   if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(x.senderEmail)) E('senderEmail', 'Adresse d’expéditeur invalide.');
   if (x.replyTo && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(x.replyTo)) E('replyTo', 'Adresse de réponse invalide.');
-  if (!x.eligible) E('audience', 'Aucun destinataire éligible.');
+  if (x.noAudience) W('audience', 'Pas encore de destinataires : le mail peut être préparé, l’audience se choisit à l’étape 1.');
+  else if (!x.eligible) E('audience', 'Aucun destinataire éligible.');
   for (const [lang, n] of Object.entries(x.byLanguage)) if (n && !x.languages.includes(lang as Lang)) E(`languages.${lang}`, `${n} destinataire${n > 1 ? 's' : ''} en ${lang.toUpperCase()} mais pas de version ${lang.toUpperCase()} : ajoutez-la.`);
   for (const lang of x.languages) {
     const c = x.content[lang];

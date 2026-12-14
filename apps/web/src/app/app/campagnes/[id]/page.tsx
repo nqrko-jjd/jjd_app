@@ -117,6 +117,8 @@ export default function CampaignEditor() {
 
       {step === 'audience' && (
         <section className="card campaign-panel">
+          <AudiencePicker audience={draft.audience} busy={saving} onChange={(audience) => save({ audience })} />
+          {draft.audience.mode !== 'none' && <>
           <div className="campaign-kpis">
             <div><b>{a.counts.eligible}</b><span>destinataire{a.counts.eligible > 1 ? 's' : ''} éligible{a.counts.eligible > 1 ? 's' : ''}</span></div>
             <div><b>{a.counts.contacts}</b><span>société{a.counts.contacts > 1 ? 's' : ''} dans la sélection</span></div>
@@ -158,6 +160,7 @@ export default function CampaignEditor() {
               </details>
             ))}
           </>}
+          </>}
         </section>
       )}
 
@@ -194,6 +197,48 @@ export default function CampaignEditor() {
 
       {step === 'preview' && <PreviewPanel id={id} draft={draft} recipients={a.recipients} checks={data.checks} dirty={dirty} />}
     </div>
+  );
+}
+
+const CAT_OPTS: [string, string][] = [['syndic', 'Syndics'], ['conseil_copro', 'Conseils de copropriété'], ['architecte', 'Architectes'], ['promoteur', 'Promoteurs'], ['entreprise', 'Entreprises'], ['commerce', 'Commerces'], ['public', 'Pouvoirs publics'], ['particulier', 'Particuliers']];
+const REG_OPTS: [string, string][] = [['bruxelles', 'Bruxelles'], ['brabant_wallon', 'Brabant wallon'], ['brabant_flamand', 'Brabant flamand'], ['hainaut', 'Hainaut'], ['namur', 'Namur'], ['liege', 'Liège'], ['luxembourg', 'Luxembourg'], ['flandre', 'Flandre']];
+
+/** Choix (ou changement) des destinataires : aucun pour l'instant, un segment, ou des filtres simples. */
+function AudiencePicker({ audience, busy, onChange }: { audience: Campaign['audience']; busy: boolean; onChange: (a: Campaign['audience']) => void }) {
+  const segments = useApi<{ items: { id: string; name: string }[] }>('/api/campaigns/segments').data?.items ?? [];
+  const cur = new URLSearchParams(audience.mode === 'filters' ? audience.filters ?? '' : '');
+  const [mode, setMode] = useState<'none' | 'segment' | 'filters'>(audience.mode === 'ids' ? 'filters' : (audience.mode as 'none' | 'segment' | 'filters'));
+  const [seg, setSeg] = useState(audience.segmentId ?? '');
+  const [cat, setCat] = useState(cur.get('category') ?? 'syndic');
+  const [reg, setReg] = useState(cur.get('region') ?? '');
+  const [lng, setLng] = useState(cur.get('language') ?? '');
+  const apply = () => {
+    if (mode === 'none') onChange({ mode: 'none', include: audience.include });
+    else if (mode === 'segment') onChange({ mode: 'segment', segmentId: seg, include: audience.include });
+    else onChange({ mode: 'filters', filters: new URLSearchParams(Object.entries({ category: cat, region: reg, language: lng }).filter(([, v]) => v)).toString(), include: audience.include });
+  };
+  return (
+    <fieldset className="campaign-audience-pick">
+      <legend>Destinataires</legend>
+      {audience.mode === 'none' && <p className="muted" style={{ margin: 0 }}>Pas encore de destinataires : le mail peut être rédigé et prévisualisé (destinataire fictif). Choisissez l’audience quand vous êtes prêt.</p>}
+      {audience.mode === 'ids' && <p className="muted" style={{ margin: 0 }}>Actuellement : {audience.ids?.length ?? 0} société(s) cochée(s) dans la liste Prospects.</p>}
+      <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <label className="field"><span>Source</span>
+          <select className="select" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+            <option value="none">Aucun pour l’instant</option>
+            <option value="filters">Prospects filtrés</option>
+            <option value="segment" disabled={!segments.length}>Segment sauvegardé{segments.length ? '' : ' (aucun)'}</option>
+          </select></label>
+        {mode === 'segment' && <label className="field"><span>Segment</span><select className="select" value={seg} onChange={(e) => setSeg(e.target.value)}><option value="">—</option>{segments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+        {mode === 'filters' && <>
+          <label className="field"><span>Catégorie</span><select className="select" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Toutes</option>{CAT_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="field"><span>Région</span><select className="select" value={reg} onChange={(e) => setReg(e.target.value)}><option value="">Toutes</option>{REG_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="field"><span>Langue</span><select className="select" value={lng} onChange={(e) => setLng(e.target.value)}><option value="">Toutes</option><option value="fr">FR</option><option value="nl">NL</option><option value="en">EN</option></select></label>
+        </>}
+        <button className="btn" disabled={busy || (mode === 'segment' && !seg)} onClick={apply}>Appliquer</button>
+        <Link className="btn ghost" href="/app/prospects">Choisir dans la liste Prospects</Link>
+      </div>
+    </fieldset>
   );
 }
 

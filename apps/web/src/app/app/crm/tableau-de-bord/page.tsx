@@ -73,7 +73,7 @@ export default function CrmDashboardPage() {
       {error && !loading && <ErrorState message={error} onRetry={reload} />}
       {k && data && <>
         <div className="cdash-tiles">
-          <Tile ic={<Euro size={18} />} label="Chiffre d’affaires signé" value={<Money value={k.revenue} />} hint={owner || isSales ? 'devis acceptés, attribués au commercial' : 'tous les devis acceptés (avec ou sans affaire CRM)'} src="Source : devis, date d’acceptation" goal={goal?.revenue ? goal.revenue * months : undefined} cur={k.revenue} money strong />
+          <Tile ic={<Euro size={18} />} label="Chiffre d’affaires signé" value={<Money value={k.revenue} />} hint={owner || isSales ? 'devis acceptés de ses affaires' : 'devis acceptés des affaires commerciales'} src="Source : devis faits après l’ouverture d’une affaire du pipeline, date d’acceptation" goal={goal?.revenue ? goal.revenue * months : undefined} cur={k.revenue} money strong />
           <Tile ic={<TrendingUp size={18} />} label="CA potentiel en cours" value={<Money value={k.pipelineValue} />} hint={`${k.openDeals} affaire${k.openDeals > 1 ? 's' : ''} ouverte${k.openDeals > 1 ? 's' : ''}`} src="Source : pipeline, aujourd’hui (hors période)" href="/app/crm" />
           <Tile ic={<Trophy size={18} />} label="Clients acquis" value={k.won} hint={k.conversionRate === null ? 'aucune affaire clôturée' : `taux de conversion ${k.conversionRate} % (${k.lost} perdue${k.lost > 1 ? 's' : ''})`} goal={goal?.won ? goal.won * months : undefined} cur={k.won} src="Source : historique des étapes (depuis le 11/12/2026)" />
           <Tile ic={<BellRing size={18} />} label="Relances à faire" value={k.followUpsDue} hint={k.noNextAction ? `${k.noNextAction} affaire${k.noNextAction > 1 ? 's' : ''} sans prochaine action` : 'aujourd’hui ou en retard'} warn={k.followUpsDue > 0 || k.noNextAction > 0} src="Source : prospects et pipeline, aujourd’hui" href="/app/prospects?due=1" />
@@ -88,7 +88,7 @@ export default function CrmDashboardPage() {
             <Step ic={<Mail size={16} />} label="E-mails notés" value={k.emails} src="journal des échanges (pas encore la boîte mail)" />
             <Step ic={<Mail size={16} />} label="Réponses reçues" value={k.repliesReceived} src={k.repliesReceived === null ? 'Indisponible : demande la connexion des boîtes mail' : 'boîtes mail'} />
             <Step ic={<Handshake size={16} />} label="Rendez-vous obtenus" value={k.meetingsObtained} sub={`${k.meetingsHeld} effectué${k.meetingsHeld > 1 ? 's' : ''} (journal)`} goal={goal?.meetings ? goal.meetings * months : undefined} cur={k.meetingsObtained} src="étapes RDV, depuis le 11/12/2026" />
-            <Step ic={<FileText size={16} />} label="Devis envoyés" value={k.quotesSent} sub={<Money value={k.quotesSentValue} />} goal={goal?.quotes ? goal.quotes * months : undefined} cur={k.quotesSent} src="devis, date d’envoi" />
+            <Step ic={<FileText size={16} />} label="Devis envoyés" value={k.quotesSent} sub={<Money value={k.quotesSentValue} />} goal={goal?.quotes ? goal.quotes * months : undefined} cur={k.quotesSent} src="devis des affaires du pipeline, date d’envoi" />
             <Step ic={<Trophy size={16} />} label="Clients acquis" value={k.won} src="étapes, depuis le 11/12/2026" />
           </div>
         </section>

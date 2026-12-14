@@ -47,8 +47,8 @@ export async function crmDashboard(f: DashFilters) {
       select: { kind: true, at: true, authorId: true, contactId: true, opportunityId: true, opportunity: { select: { contactId: true } } },
     }),
     prisma.crmStageChange.findMany({ where: { at: range }, select: { opportunityId: true, toStage: true, at: true } }),
-    prisma.document.findMany({ where: { kind: 'quote', sentAt: range }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true } }),
-    prisma.document.findMany({ where: { kind: 'quote', acceptedOn: range, status: 'accepted' }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, acceptedOn: true } }),
+    prisma.document.findMany({ where: { kind: 'quote', sentAt: range, worksiteId: { not: null } }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, createdAt: true } }),
+    prisma.document.findMany({ where: { kind: 'quote', acceptedOn: range, status: 'accepted', worksiteId: { not: null } }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, acceptedOn: true, createdAt: true } }),
     prisma.crmProfile.count({ where: { ...profileWhere, nextActionOn: { lte: endOfToday }, status: { notIn: ['do_not_contact', 'not_interested'] } } }),
     prisma.user.findMany({ where: { role: { in: ['admin', 'office', 'sales'] }, active: true }, select: { id: true, email: true, role: true, person: { select: { displayName: true, firstName: true } } } }),
     prisma.crmStageChange.findMany({ where: { at: range, toStage: { in: ['first_job', 'won', 'lost'] } }, select: { opportunityId: true, toStage: true } }),
@@ -59,15 +59,18 @@ export async function crmDashboard(f: DashFilters) {
   const oppOwner = new Map((await prisma.crmOpportunity.findMany({ where: { id: { in: [...scopedOppIds] } }, select: { id: true, ownerId: true } })).map((o) => [o.id, o.ownerId]));
   const changes = stageChanges.filter((c) => scopedOppIds.has(c.opportunityId));
 
-  // devis : attribués au commercial de l'affaire du chantier, à défaut à leur auteur ; filtrés sur le périmètre
+  // devis : seulement ceux d'une affaire commerciale (CRM) et faits APRÈS l'ouverture de l'affaire — un ancien devis
+  // signé maintenant, ou un devis sans affaire, n'est pas du chiffre d'affaires commercial. Attribués au commercial de l'affaire.
   const wsIds = [...new Set([...quotesSent, ...quotesAccepted].map((q) => q.worksiteId).filter(Boolean) as string[])];
-  const wsOpp = new Map((await prisma.crmOpportunity.findMany({ where: { worksiteId: { in: wsIds } }, select: { worksiteId: true, ownerId: true, clientType: true, contact: { select: { crmProfile: { select: { region: true } } } } } })).map((o) => [o.worksiteId!, o]));
-  const quoteOwner = (q: { createdById: string | null; worksiteId: string | null }) => (q.worksiteId && wsOpp.get(q.worksiteId)?.ownerId) || q.createdById;
-  const quoteInScope = (q: { createdById: string | null; worksiteId: string | null }) => {
+  const wsOpp = new Map((await prisma.crmOpportunity.findMany({ where: { worksiteId: { in: wsIds } }, select: { worksiteId: true, ownerId: true, clientType: true, createdAt: true, contact: { select: { crmProfile: { select: { region: true } } } } } })).map((o) => [o.worksiteId!, o]));
+  const quoteOwner = (q: { worksiteId: string | null }) => (q.worksiteId ? wsOpp.get(q.worksiteId)?.ownerId ?? null : null);
+  const quoteInScope = (q: { worksiteId: string | null; createdAt: Date }) => {
     const o = q.worksiteId ? wsOpp.get(q.worksiteId) : undefined;
-    if (f.ownerId && quoteOwner(q) !== f.ownerId) return false;
-    if (f.category && o?.clientType !== f.category) return false;
-    if (f.region && o?.contact?.crmProfile?.region !== f.region) return false;
+    if (!o) return false;
+    if (q.createdAt.getTime() < o.createdAt.getTime() - 36e5) return false; // devis antérieur à l'affaire (tolérance 1 h)
+    if (f.ownerId && o.ownerId !== f.ownerId) return false;
+    if (f.category && o.clientType !== f.category) return false;
+    if (f.region && o.contact?.crmProfile?.region !== f.region) return false;
     return true;
   };
   const sent = quotesSent.filter(quoteInScope);

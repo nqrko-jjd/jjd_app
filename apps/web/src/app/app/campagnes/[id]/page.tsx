@@ -2,15 +2,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Users, AtSign, Type, FileText, Eye, Monitor, Smartphone, AlertTriangle, Info, CheckCircle2, Copy, Trash2, Plus, X, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Users, AtSign, Type, FileText, Eye, Monitor, Smartphone, AlertTriangle, Info, CheckCircle2, Copy, Trash2, RefreshCw } from 'lucide-react';
 import { useApi } from '@/lib/use-api';
 import { useAuth } from '@/lib/auth';
+import MailBuilder, { type Block, type Design } from '@/components/campaigns/MailBuilder';
 import { api, ApiError } from '@/lib/api';
 import { formatDateBE } from '@/lib/ui';
 import { SkeletonRows, ErrorState } from '@/components/States';
 
 type Lang = 'fr' | 'nl' | 'en';
-interface LangContent { subject: string; preheader: string; heading: string; intro: string; paragraphs: string[]; bullets: string[]; ctaLabel: string; ctaUrl: string; closing: string }
+interface LangContent { subject: string; preheader: string; heading: string; intro: string; paragraphs: string[]; bullets: string[]; ctaLabel: string; ctaUrl: string; closing: string; blocks?: Block[]; design?: Design }
 interface Recipient { email: string; name: string | null; firstName: string | null; contactId: string; contactName: string; personId: string | null; kind: string; language: Lang; languageGuessed: boolean; reason: string; sources: { contactId: string; contactName: string }[] }
 interface Exclusion { contactId: string; contactName: string; name: string | null; email: string | null; code: string; reason: string }
 interface Audience { recipients: Recipient[]; excluded: Exclusion[]; ambiguities: { code: string; detail: string }[]; counts: { contacts: number; candidates: number; eligible: number; excluded: number; byLanguage: Record<string, number>; byReason: Record<string, number> } }
@@ -201,7 +202,9 @@ export default function CampaignEditor() {
               <label className="field full"><span>Pré-en-tête — texte gris affiché après l’objet ({draft.content[lang]!.preheader.length} car.)</span><input className="input" value={draft.content[lang]!.preheader} onChange={(e) => editContent(lang, { preheader: e.target.value })} /></label>
             </div>
           ) : (
-            <ContentForm c={draft.content[lang]!} onChange={(p) => editContent(lang, p)} variables={tpls?.variables ?? []} />
+            <div style={{ marginTop: '0.8rem' }}>
+              <MailBuilder key={lang} blocks={draft.content[lang]!.blocks ?? []} design={draft.content[lang]!.design} variables={tpls?.variables ?? []} onChange={(v) => editContent(lang, v)} />
+            </div>
           ))}
         </section>
       )}
@@ -250,38 +253,6 @@ function AudiencePicker({ audience, busy, onChange }: { audience: Campaign['audi
         <Link className="btn ghost" href="/app/prospects">Choisir dans la liste Prospects</Link>
       </div>
     </fieldset>
-  );
-}
-
-function ContentForm({ c, onChange, variables }: { c: LangContent; onChange: (p: Partial<LangContent>) => void; variables: { key: string; label: string; fallback: string }[] }) {
-  const list = (k: 'paragraphs' | 'bullets', label: string) => (
-    <div className="field full"><span>{label}</span>
-      {c[k].map((v, i) => (
-        <div key={i} className="campaign-list-item">
-          <textarea className="input" rows={k === 'paragraphs' ? 3 : 2} value={v} aria-label={`${label} ${i + 1}`} onChange={(e) => onChange({ [k]: c[k].map((x, j) => (j === i ? e.target.value : x)) } as Partial<LangContent>)} />
-          <button type="button" className="icon-btn" aria-label={`Retirer ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange({ [k]: c[k].filter((_, j) => j !== i) } as Partial<LangContent>)}><X size={15} /></button>
-        </div>
-      ))}
-      <button type="button" className="btn ghost small" onClick={() => onChange({ [k]: [...c[k], ''] } as Partial<LangContent>)}><Plus size={13} aria-hidden /> Ajouter</button>
-    </div>
-  );
-  return (
-    <div className="campaign-content">
-      <div className="pform-grid">
-        <label className="field full"><span>Accroche (titre)</span><input className="input" value={c.heading} onChange={(e) => onChange({ heading: e.target.value })} /></label>
-        <label className="field full"><span>Salutation</span><input className="input" value={c.intro} onChange={(e) => onChange({ intro: e.target.value })} /></label>
-        {list('paragraphs', 'Paragraphe')}
-        {list('bullets', 'Point de la liste')}
-        <label className="field"><span>Bouton : texte</span><input className="input" value={c.ctaLabel} onChange={(e) => onChange({ ctaLabel: e.target.value })} /></label>
-        <label className="field"><span>Bouton : lien</span><input className="input" value={c.ctaUrl} onChange={(e) => onChange({ ctaUrl: e.target.value })} /></label>
-        <label className="field full"><span>Conclusion</span><textarea className="input" rows={3} value={c.closing} onChange={(e) => onChange({ closing: e.target.value })} /></label>
-      </div>
-      <aside className="campaign-vars" aria-label="Variables">
-        <strong>Variables</strong>
-        <p className="muted">À taper telles quelles ; si l’information manque, la valeur de repli est utilisée.</p>
-        <ul>{variables.map((v) => <li key={v.key}><code>{`{{${v.key}}}`}</code> {v.label}{v.fallback ? <span className="muted"> · sinon « {v.fallback} »</span> : <span className="muted"> · sinon retiré</span>}</li>)}</ul>
-      </aside>
-    </div>
   );
 }
 

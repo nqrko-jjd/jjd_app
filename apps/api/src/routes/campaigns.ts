@@ -12,6 +12,14 @@ import { requireAuth, OFFICE, SALES } from '../lib/auth.js';
 import { prospectWhere } from './prospects.js';
 import { resolveAudience, normEmail, type AudienceContact, type AudienceResult } from '../lib/campaign-audience.js';
 import { TEMPLATES, VARIABLES, renderEmail, checkCampaign, type CampaignContent, type Lang, type LangContent } from '../lib/campaign-render.js';
+import { blockSchema, designSchema, sanitizeBlocks, contentToBlocks, type Block } from '../lib/mail-blocks.js';
+import multer from 'multer';
+import sharp from 'sharp';
+import { nanoid } from 'nanoid';
+import path from 'node:path';
+import { mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { UPLOADS_DIR } from '../lib/media.js';
+import { env } from '../env.js';
 
 export const campaignsRouter = Router();
 const CAN = [...OFFICE, SALES] as const;
@@ -29,7 +37,13 @@ const langContent = z.object({
   subject: z.string().max(300), preheader: z.string().max(300), heading: z.string().max(300), intro: z.string().max(500),
   paragraphs: z.array(z.string().max(3000)).max(20), bullets: z.array(z.string().max(1000)).max(20),
   ctaLabel: z.string().max(120), ctaUrl: z.string().max(500), closing: z.string().max(3000),
+  blocks: z.array(blockSchema).max(80).optional(), design: designSchema.optional(),
 });
+
+/** Chaque version de langue a ses blocs (convertis depuis l'ancien formulaire au besoin), nettoyés. */
+function withBlocks(content: CampaignContent): CampaignContent {
+  return Object.fromEntries(Object.entries(content).map(([l, c]) => [l, c ? { ...c, blocks: sanitizeBlocks(c.blocks?.length ? (c.blocks as Block[]) : contentToBlocks(c)) } : c])) as CampaignContent;
+}
 
 /** Fiches de l'audience (ids cochés, filtres de la liste, ou segment sauvegardé). */
 async function loadAudience(a: Audience, userId: string): Promise<AudienceContact[]> {
@@ -88,7 +102,7 @@ async function salesContext(userId: string | null) {
 
 campaignsRouter.get('/templates', requireAuth(...CAN), (_req, res) => {
   res.json({
-    templates: Object.entries(TEMPLATES).map(([key, t]) => ({ key, label: t.label, languages: Object.keys(t.content), content: t.content })),
+    templates: Object.entries(TEMPLATES).map(([key, t]) => ({ key, label: t.label, languages: Object.keys(t.content), content: withBlocks(t.content) })),
     variables: VARIABLES.map((v) => ({ key: v.key, label: v.label, fallback: v.fallback.fr })),
   });
 });
@@ -146,7 +160,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
   const c = await prisma.marketingCampaign.create({
     data: {
       clientKey: d.clientKey, name: d.name || tpl.label, audience: d.audience, templateKey: d.templateKey, senderEmail: 'commercial@jjd-consult.be', // boîte des commerciaux : les prospects y répondent directement
-      languages, content: Object.fromEntries(languages.map((l) => [l, tpl.content[l]])) as unknown as Prisma.InputJsonValue,
+      languages, content: withBlocks(Object.fromEntries(languages.map((l) => [l, tpl.content[l]])) as CampaignContent) as unknown as Prisma.InputJsonValue,
       createdById: ownerId, updatedById: req.user!.id,
     },
   });
@@ -154,11 +168,53 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
   res.status(201).json({ campaign: { id: c.id } });
 }));
 
+/* ------------------------------------------------------------ images des mails */
+// Les images d'un mail doivent être publiques (la messagerie du destinataire les télécharge) et en JPEG/PNG :
+// Outlook n'affiche pas le WebP. Largeur max 1200 px (affichées à 600 px, nettes sur écran haute densité).
+const imgUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
+const MAIL_DIR = 'mail';
+const absUrl = (rel: string) => `${env.webUrl.replace(/\/$/, '')}${rel}`;
+
+campaignsRouter.post('/images', requireAuth(...CAN), imgUpload.single('file'), asyncHandler(async (req, res) => {
+  if (!req.file) throw new HttpError(422, 'Aucun fichier reçu.');
+  if (!/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(req.file.mimetype)) throw new HttpError(422, 'Format non pris en charge : JPEG, PNG, WebP ou GIF.');
+  const now = new Date();
+  const rel = path.join(MAIL_DIR, String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'));
+  const dir = path.join(UPLOADS_DIR, rel);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const img = sharp(req.file.buffer, { failOn: 'none', animated: false }).rotate();
+  const meta = await img.metadata();
+  const png = !!meta.hasAlpha;
+  const id = nanoid(14);
+  const name = `${id}.${png ? 'png' : 'jpg'}`;
+  const resized = img.resize({ width: 1200, withoutEnlargement: true });
+  const info = await (png ? resized.png({ compressionLevel: 9 }) : resized.jpeg({ quality: 84, mozjpeg: true })).toFile(path.join(dir, name));
+  const url = `/uploads/${rel.replace(/\\/g, '/')}/${name}`;
+  res.status(201).json({ url: absUrl(url), width: info.width, height: info.height });
+}));
+
+/** Bibliothèque : les images déjà envoyées pour les mails (les plus récentes d'abord). */
+campaignsRouter.get('/images', requireAuth(...CAN), asyncHandler(async (_req, res) => {
+  const root = path.join(UPLOADS_DIR, MAIL_DIR);
+  const items: { url: string; at: number }[] = [];
+  const walk = (d: string, depth: number) => {
+    if (!existsSync(d) || depth > 3) return;
+    for (const f of readdirSync(d)) {
+      const p = path.join(d, f); const st = statSync(p);
+      if (st.isDirectory()) walk(p, depth + 1);
+      else if (/\.(jpe?g|png)$/i.test(f)) items.push({ url: absUrl(`/uploads/${path.relative(UPLOADS_DIR, p).replace(/\\/g, '/')}`), at: st.mtimeMs });
+    }
+  };
+  walk(root, 0);
+  items.sort((a, b) => b.at - a.at);
+  res.json({ items: items.slice(0, 120).map((i) => ({ url: i.url })) });
+}));
+
 campaignsRouter.get('/:id', requireAuth(...CAN), asyncHandler(async (req, res) => {
   const c = await getOwned(req.params.id!, req.user!);
   const sim = await simulate(c.audience as Audience, req.user!.id);
   const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: c.content as CampaignContent, eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' });
-  res.json({ campaign: c, audience: sim, checks });
+  res.json({ campaign: { ...c, content: withBlocks(c.content as CampaignContent) }, audience: sim, checks });
 }));
 
 /** Enregistrer le brouillon. `version` = celle lue : si quelqu'un a enregistré entre-temps, refus (409) sans rien écraser. */
@@ -180,7 +236,7 @@ campaignsRouter.put('/:id', requireAuth(...CAN), asyncHandler(async (req, res) =
   // mise à jour conditionnelle : atomique, la version doit être encore celle que l'écran a lue
   const r = await prisma.marketingCampaign.updateMany({
     where: { id: cur.id, version },
-    data: { ...data, ...(data.audience ? { audience: data.audience } : {}), ...(data.content ? { content: data.content as Prisma.InputJsonValue } : {}), replyTo: data.replyTo === undefined ? undefined : data.replyTo || null, version: { increment: 1 }, updatedById: req.user!.id },
+    data: { ...data, ...(data.audience ? { audience: data.audience } : {}), ...(data.content ? { content: withBlocks(data.content as CampaignContent) as unknown as Prisma.InputJsonValue } : {}), replyTo: data.replyTo === undefined ? undefined : data.replyTo || null, version: { increment: 1 }, updatedById: req.user!.id },
   });
   if (!r.count) {
     const now = await prisma.marketingCampaign.findUnique({ where: { id: cur.id }, select: { version: true, updatedAt: true, updatedById: true } });
@@ -225,6 +281,6 @@ campaignsRouter.post('/:id/preview', requireAuth(...CAN), asyncHandler(async (re
     ctx = { ...ctx, company: r.contactName, firstName: r.firstName, lastName: r.lastName };
     recipient = r;
   }
-  const out = renderEmail(content as LangContent, d.lang, ctx);
+  const out = renderEmail(withBlocks({ [d.lang]: content } as CampaignContent)[d.lang] as LangContent, d.lang, ctx);
   res.json({ ...out, recipient, from: `${c.senderName} <${c.senderEmail}>`, replyTo: c.replyTo });
 }));

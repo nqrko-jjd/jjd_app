@@ -28,7 +28,7 @@ const STEPS = [
 ] as const;
 const LANG_LABEL: Record<Lang, string> = { fr: 'Français', nl: 'Néerlandais', en: 'Anglais' };
 const REASON_LABEL: Record<string, string> = { no_email: 'Sans adresse', invalid_email: 'Adresse invalide', opted_out: 'Désinscrites / opposées', rejected: 'Rejetées précédemment', do_not_contact: 'Ne plus contacter', not_eligible: 'Non éligibles (règle d’envoi)', duplicate: 'Doublons d’adresse' };
-const SENDERS = ['info@jjd-consult.be', 'david@jjd-consult.be'];
+const SENDERS = ['commercial@jjd-consult.be', 'info@jjd-consult.be', 'david@jjd-consult.be'];
 
 export default function CampaignEditor() {
   const { id } = useParams<{ id: string }>();

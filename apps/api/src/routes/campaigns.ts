@@ -145,7 +145,7 @@ campaignsRouter.post('/', requireAuth(...CAN), asyncHandler(async (req, res) => 
   if (!languages.length) languages.push('fr');
   const c = await prisma.marketingCampaign.create({
     data: {
-      clientKey: d.clientKey, name: d.name || tpl.label, audience: d.audience, templateKey: d.templateKey,
+      clientKey: d.clientKey, name: d.name || tpl.label, audience: d.audience, templateKey: d.templateKey, senderEmail: 'commercial@jjd-consult.be', // boîte des commerciaux : les prospects y répondent directement
       languages, content: Object.fromEntries(languages.map((l) => [l, tpl.content[l]])) as unknown as Prisma.InputJsonValue,
       createdById: ownerId, updatedById: req.user!.id,
     },

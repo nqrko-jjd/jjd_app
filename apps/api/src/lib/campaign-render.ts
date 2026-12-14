@@ -25,8 +25,8 @@ export const VARIABLES: { key: string; label: string; from: (c: RenderContext) =
   { key: 'societe', label: 'Nom de l’entreprise', from: (c) => c.company, fallback: { fr: 'votre société', nl: 'uw organisatie', en: 'your company' } },
   { key: 'commercial_nom', label: 'Nom du commercial', from: (c) => c.salesName, fallback: { fr: 'L’équipe JJD Consult', nl: 'Het team van JJD Consult', en: 'The JJD Consult team' } },
   { key: 'commercial_tel', label: 'Téléphone du commercial', from: (c) => c.salesPhone, fallback: { fr: '+32 2 887 92 39', nl: '+32 2 887 92 39', en: '+32 2 887 92 39' } },
-  { key: 'commercial_email', label: 'E-mail du commercial', from: (c) => c.salesEmail, fallback: { fr: 'info@jjd-consult.be', nl: 'info@jjd-consult.be', en: 'info@jjd-consult.be' } },
-  { key: 'lien_rdv', label: 'Lien de prise de rendez-vous', from: (c) => c.bookingUrl, fallback: { fr: 'mailto:info@jjd-consult.be?subject=Rendez-vous', nl: 'mailto:info@jjd-consult.be?subject=Afspraak', en: 'mailto:info@jjd-consult.be?subject=Meeting' } },
+  { key: 'commercial_email', label: 'E-mail du commercial', from: (c) => c.salesEmail, fallback: { fr: 'commercial@jjd-consult.be', nl: 'commercial@jjd-consult.be', en: 'commercial@jjd-consult.be' } },
+  { key: 'lien_rdv', label: 'Lien de prise de rendez-vous', from: (c) => c.bookingUrl, fallback: { fr: 'mailto:commercial@jjd-consult.be?subject=Rendez-vous', nl: 'mailto:commercial@jjd-consult.be?subject=Afspraak', en: 'mailto:commercial@jjd-consult.be?subject=Meeting' } },
   { key: 'lien_demo', label: 'Lien du portail de démonstration', from: (c) => c.demoUrl, fallback: { fr: 'https://demo.jjd-consult.be/portail', nl: 'https://demo.jjd-consult.be/portail', en: 'https://demo.jjd-consult.be/portail' } },
   { key: 'lien_desinscription', label: 'Lien de désinscription', from: (c) => c.unsubscribeUrl, fallback: { fr: '#desinscription-generee-a-l-envoi', nl: '#desinscription-generee-a-l-envoi', en: '#desinscription-generee-a-l-envoi' } },
 ];

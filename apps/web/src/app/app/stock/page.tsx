@@ -160,11 +160,11 @@ export default function StockPage() {
                   {!it.active && <span className="badge plain" style={{ marginLeft: 6, fontSize: '0.68rem' }}>Désactivé</span>}
                 </div>
                 <div className="gallery-sub">
-                  {[it.ref, [it.brand, it.model].filter(Boolean).join(' ') || it.category].filter(Boolean).join(' · ') || '—'} · {fmtQty(displayQty(it).qty)} {displayQty(it).unit}
+                  {[it.ref, [it.brand, it.model].filter(Boolean).join(' ') || it.category].filter(Boolean).join(' · ') || '—'}
                 </div>
+                <div style={{ marginTop: 6 }}><QtyPill it={it} /></div>
               </div>
-              <div className="row" style={{ padding: '0 0.85rem 0.7rem', justifyContent: 'space-between' }}>
-                <Money value={it.value} />
+              <div className="row" style={{ padding: '0 0.85rem 0.7rem', justifyContent: 'flex-end' }}>
                 {!it.active && canManage && (
                   <button className="btn ghost" style={{ fontSize: '0.76rem' }} onClick={(e) => { e.stopPropagation(); reactivate(it.id); }}>Réactiver</button>
                 )}
@@ -180,9 +180,8 @@ export default function StockPage() {
               <tr>
                 <SortTh k="ref" sort={sort} filter={colFilter}>Réf.</SortTh>
                 <SortTh k="name" sort={sort} filter={colFilter}>{tr("Article")}</SortTh>
+                <SortTh k="qty" sort={sort} align="right" filter={colFilter}>Disponible</SortTh>
                 <SortTh k="category" sort={sort} filter={colFilter}>{tr("Catégorie")}</SortTh>
-                <SortTh k="qty" sort={sort} align="right" filter={colFilter}>Quantité</SortTh>
-                <SortTh k="value" sort={sort} align="right" filter={colFilter}>Valeur</SortTh>
                 {showInactive && <th></th>}
               </tr>
             </thead>
@@ -203,9 +202,8 @@ export default function StockPage() {
                       </span>
                     </span>
                   </td>
+                  <td style={{ textAlign: 'right' }}><QtyPill it={it} /></td>
                   <td>{it.category ?? '—'}</td>
-                  <td className="tnum">{fmtQty(displayQty(it).qty)} {displayQty(it).unit}</td>
-                  <td style={{ textAlign: 'right' }}><Money value={it.value} /></td>
                   {showInactive && (
                     <td onClick={(e) => e.stopPropagation()}>
                       {!it.active && canManage && <button className="btn ghost" style={{ fontSize: '0.76rem' }} onClick={() => reactivate(it.id)}>Réactiver</button>}
@@ -280,5 +278,18 @@ function CleanupModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: 
         </div>
       </div>
     </div>
+  );
+}
+
+/** La quantité disponible, bien visible : grosse, et colorée selon l'état (épuisé, sous le seuil, disponible). */
+function QtyPill({ it }: { it: StockItem }) {
+  const d = displayQty(it);
+  const state = it.qty <= 0 ? 'empty' : it.low ? 'low' : 'ok';
+  const label = state === 'empty' ? 'épuisé' : state === 'low' ? 'à recommander' : 'disponible';
+  return (
+    <span className={`stock-qty ${state}`} title={label}>
+      <b>{fmtQty(d.qty)}</b> {d.unit}
+      <span className="sr-only"> — {label}</span>
+    </span>
   );
 }

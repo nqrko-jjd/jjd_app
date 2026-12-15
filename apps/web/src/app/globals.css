@@ -3312,3 +3312,8 @@ a.cdash-tile:hover { border-color: var(--primary); }
   .inv-foot .btn { flex: 1; }
   .inv { padding-bottom: 9rem; }
 }
+.stock-qty { display: inline-flex; align-items: baseline; gap: 0.3rem; padding: 0.2rem 0.6rem; border-radius: 8px; font-size: 0.9rem; white-space: nowrap; border: 1px solid transparent; }
+.stock-qty b { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stock-qty.ok { background: #e6f2ea; color: #14532d; border-color: #c4e0cd; }
+.stock-qty.low { background: #fdf1dc; color: #8a4b00; border-color: #f1d39c; }
+.stock-qty.empty { background: #fbe6e4; color: #9b1c1c; border-color: #f0c2bd; }

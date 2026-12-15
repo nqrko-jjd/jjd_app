@@ -250,6 +250,43 @@ stockRouter.delete(
   }),
 );
 
+/* ------------------------------------------------------------------ inventaire */
+
+/**
+ * Valide un inventaire : pour chaque article compté, la quantité réelle devient le stock (mouvement
+ * « adjustment », avec l'écart). Un article compté sans écart n'enregistre rien ; un article non compté
+ * n'est pas touché. Tout passe ou rien (transaction).
+ */
+stockRouter.post(
+  '/inventory',
+  requireAuth(...STOCK_MANAGE),
+  asyncHandler(async (req, res) => {
+    const d = z.object({
+      counts: z.array(z.object({ stockItemId: z.string(), qty: z.number().min(0).max(1e7), unit: z.string().max(40).nullish(), location: z.string().max(40).nullish() })).min(1).max(3000),
+      note: z.string().max(300).nullish(),
+    }).parse(req.body);
+    const note = d.note?.trim() || `Inventaire du ${new Date().toLocaleDateString('fr-BE', { timeZone: 'Europe/Brussels' })}`;
+    const result = await prisma.$transaction(async (tx) => {
+      let changed = 0, unchanged = 0, valueDelta = 0;
+      for (const c of d.counts) {
+        const item = await tx.stockItem.findUnique({ where: { id: c.stockItemId }, include: { units: true } });
+        if (!item) continue;
+        const factor = c.unit && !sameName(c.unit, item.unit) ? item.units.find((u) => sameName(u.name, c.unit!))?.factor : 1;
+        if (factor == null) throw new HttpError(422, `Unité « ${c.unit} » inconnue pour ${item.name}`);
+        const target = round2(c.qty * factor);
+        const loc = c.location ? normalizeLocation(c.location) : null;
+        if (Math.abs(target - item.qty) < 0.005 && (!loc || loc === item.location)) { unchanged++; continue; }
+        valueDelta += (target - item.qty) * (item.avgCost ?? 0);
+        await applyStockMovement(tx, { stockItemId: item.id, type: 'adjustment', qty: c.qty, unit: c.unit ?? null, location: c.location ?? null, note } as Parameters<typeof applyStockMovement>[1], req.user!.id);
+        changed++;
+      }
+      return { changed, unchanged, valueDelta: round2(valueDelta) };
+    }, { timeout: 60_000 });
+    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'stock_inventory', entity: 'StockItem', entityId: 'bulk', meta: { ...result, counted: d.counts.length } } }).catch(() => undefined);
+    res.json(result);
+  }),
+);
+
 /* ------------------------------------------------------------------ nettoyage des articles sans stock */
 
 /** Articles actifs sans stock (quantité ≤ 0) : ceux qui n'ont jamais servi seront supprimés, ceux qui ont un

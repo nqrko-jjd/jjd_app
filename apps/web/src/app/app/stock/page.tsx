@@ -8,7 +8,7 @@ import { useApi } from '@/lib/use-api';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { PageHead, Money, Kpi } from '@/lib/ui';
-import { Warehouse, AlertTriangle, Layers, ScanLine, Package, Trash2 } from 'lucide-react';
+import { Warehouse, AlertTriangle, Layers, ScanLine, Package, Trash2, ClipboardCheck } from 'lucide-react';
 import { useSort, useColumnFilter, SortTh } from '@/lib/sort';
 import { rowNav } from '@/lib/rowNav';
 import { StockItemModal } from '@/components/StockItemModal';
@@ -83,6 +83,7 @@ export default function StockPage() {
         action={
           canManage ? (
             <div className="row">
+              <Link href="/app/stock/inventaire" className="btn"><ClipboardCheck size={15} strokeWidth={2} /> Inventaire</Link>
               <Link href="/app/stock/racks" className="btn">Racks</Link>
               <a className="btn" href="/imprimer/etiquettes?all=1" target="_blank" rel="noreferrer">Étiquettes</a>
               <Link href="/app/stock/scan" className="btn primary"><ScanLine size={15} strokeWidth={2} /> Scan &amp; mouvements →</Link>

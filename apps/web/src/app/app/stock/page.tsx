@@ -8,7 +8,7 @@ import { useApi } from '@/lib/use-api';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { PageHead, Money, Kpi } from '@/lib/ui';
-import { Warehouse, AlertTriangle, Layers, ScanLine, Package } from 'lucide-react';
+import { Warehouse, AlertTriangle, Layers, ScanLine, Package, Trash2 } from 'lucide-react';
 import { useSort, useColumnFilter, SortTh } from '@/lib/sort';
 import { rowNav } from '@/lib/rowNav';
 import { StockItemModal } from '@/components/StockItemModal';
@@ -37,6 +37,9 @@ export default function StockPage() {
   // fait désactivé, pas effacé — invisible par défaut (comme l'API), ce bouton le fait réapparaître.
   const [showInactive, setShowInactive] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanMsg, setCleanMsg] = useState('');
+  const isOffice = user?.role === 'admin' || user?.role === 'office';
   const [mode, setMode] = useViewMode('stock');
   const qs = new URLSearchParams();
   if (q) qs.set('q', q);
@@ -68,6 +71,8 @@ export default function StockPage() {
   return (
     <>
       {ctxItems.error && <div className="empty">Erreur de chargement.</div>}
+      {cleaning && <CleanupModal onClose={() => setCleaning(false)} onDone={(m) => { setCleaning(false); setCleanMsg(m); reload(); }} />}
+      {cleanMsg && <div className="banner info" role="status" style={{ marginBottom: '0.8rem' }}>{cleanMsg}</div>}
       {creating && (
         <StockItemModal onClose={() => setCreating(false)} onSaved={(it) => router.push(`/app/stock/${it.id}`)} />
       )}
@@ -81,6 +86,7 @@ export default function StockPage() {
               <Link href="/app/stock/racks" className="btn">Racks</Link>
               <a className="btn" href="/imprimer/etiquettes?all=1" target="_blank" rel="noreferrer">Étiquettes</a>
               <Link href="/app/stock/scan" className="btn primary"><ScanLine size={15} strokeWidth={2} /> Scan &amp; mouvements →</Link>
+              {isOffice && <button className="btn" onClick={() => setCleaning(true)}><Trash2 size={15} strokeWidth={2} /> Articles sans stock</button>}
               <button className="btn" onClick={() => setCreating(true)}>+ Nouvel article</button>
             </div>
           ) : undefined
@@ -211,5 +217,67 @@ export default function StockPage() {
         </div>
       )}
     </>
+  );
+}
+
+/** Retire d'un coup les articles à 0 en stock : supprimés s'ils n'ont jamais servi, désactivés sinon (historique gardé). */
+function CleanupModal({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
+  const { data, loading, error } = useApi<{ items: { id: string; ref: string | null; name: string; history: boolean }[]; toDelete: number; toDeactivate: number }>('/api/stock/cleanup-preview');
+  const [keep, setKeep] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const items = data?.items ?? [];
+  const chosen = items.filter((i) => !keep.has(i.id));
+  async function run() {
+    setBusy(true); setErr('');
+    try {
+      const r = await api<{ deleted: number; deactivated: number }>('/api/stock/cleanup', { method: 'POST', body: { ids: chosen.map((i) => i.id) } });
+      onDone(`${r.deleted} article${r.deleted > 1 ? 's' : ''} supprimé${r.deleted > 1 ? 's' : ''}, ${r.deactivated} désactivé${r.deactivated > 1 ? 's' : ''}.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Nettoyage impossible.'); } finally { setBusy(false); }
+  }
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="cleanup-title">
+        <div className="modal-head"><h2 id="cleanup-title">Articles sans stock</h2><button type="button" className="btn ghost" onClick={onClose} aria-label="Fermer">✕</button></div>
+        <div className="modal-body" style={{ display: 'block' }}>
+          {loading && <SkeletonRows />}
+          {error && <p className="state error">{error}</p>}
+          {data && !items.length && <p>Aucun article actif à 0 en stock.</p>}
+          {data && items.length > 0 && <>
+            <p style={{ marginTop: 0 }}>
+              <b>{items.length}</b> article{items.length > 1 ? 's' : ''} actif{items.length > 1 ? 's' : ''} à 0 en stock.
+              Décochez ceux à garder (ex. un produit acheté souvent mais épuisé aujourd’hui).
+            </p>
+            <ul className="muted" style={{ fontSize: '0.85rem', margin: '0 0 0.6rem', paddingLeft: '1.1rem' }}>
+              <li><b>Jamais utilisé</b> (aucun mouvement, préparation ni commande) : <b>supprimé</b> définitivement, avec ses prix et réf. fournisseurs.</li>
+              <li><b>Avec historique</b> : <b>désactivé</b> seulement — il disparaît de la liste et se réactive avec « Afficher les désactivés ».</li>
+            </ul>
+            <div className="row" style={{ gap: '0.5rem', marginBottom: '0.4rem' }}>
+              <button type="button" className="btn ghost small" onClick={() => setKeep(new Set())}>Tout cocher</button>
+              <button type="button" className="btn ghost small" onClick={() => setKeep(new Set(items.map((i) => i.id)))}>Tout décocher</button>
+            </div>
+            <div className="tbl-wrap" style={{ maxHeight: '45vh', overflow: 'auto' }}>
+              <table className="tbl">
+                <thead><tr><th style={{ width: 36 }}><span className="sr-only">Retirer</span></th><th>Article</th><th>Ce qui sera fait</th></tr></thead>
+                <tbody>{items.map((i) => (
+                  <tr key={i.id}>
+                    <td><input type="checkbox" aria-label={`Retirer ${i.name}`} checked={!keep.has(i.id)} onChange={(e) => setKeep((k) => { const n = new Set(k); if (e.target.checked) n.delete(i.id); else n.add(i.id); return n; })} /></td>
+                    <td>{i.name}{i.ref && <span className="muted"> · {i.ref}</span>}</td>
+                    <td>{i.history ? <span className="badge plain">désactivé</span> : <span className="badge warn">supprimé</span>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>}
+          {err && <p className="state error" role="alert">{err}</p>}
+        </div>
+        <div className="modal-foot row" style={{ justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
+          <button type="button" className="btn primary" disabled={busy || !chosen.length} onClick={run}>
+            {busy ? 'En cours…' : `Retirer ${chosen.length} article${chosen.length > 1 ? 's' : ''} (${chosen.filter((i) => !i.history).length} supprimé${chosen.filter((i) => !i.history).length > 1 ? 's' : ''}, ${chosen.filter((i) => i.history).length} désactivé${chosen.filter((i) => i.history).length > 1 ? 's' : ''})`}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

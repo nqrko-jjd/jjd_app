@@ -287,9 +287,12 @@ function QtyPill({ it }: { it: StockItem }) {
   const state = it.qty <= 0 ? 'empty' : it.low ? 'low' : 'ok';
   const label = state === 'empty' ? 'épuisé' : state === 'low' ? 'à recommander' : 'disponible';
   return (
-    <span className={`stock-qty ${state}`} title={label}>
-      <b>{fmtQty(d.qty)}</b> {d.unit}
-      <span className="sr-only"> — {label}</span>
+    <span className="stock-qty-wrap">
+      <span className={`stock-qty ${state}`} title={label}>
+        <b>{fmtQty(d.qty)}</b> {d.unit}
+        <span className="sr-only"> — {label}</span>
+      </span>
+      {d.unit !== it.unit && <span className="stock-qty-base">{fmtQty(it.qty)} {it.unit}</span>}
     </span>
   );
 }

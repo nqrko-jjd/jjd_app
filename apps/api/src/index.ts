@@ -16,6 +16,7 @@ import { getDocPdfBuffer, runScheduledEmails } from './routes/documents.js';
 import { backfillBankMatches } from './lib/bank-match.js';
 import { migrateCrmStages, ensureCrmStageTrigger } from './lib/crm-sync.js';
 import { rereadOldInvoiceLines } from './lib/purchase-lines.js';
+import { defaultStockDisplayUnits } from './lib/stock.js';
 import { backfillWorksiteGeo } from './lib/worksite-geo.js';
 import { pontoConfigured } from './lib/ponto.js';
 import { syncPonto } from './lib/ponto-sync.js';
@@ -77,6 +78,7 @@ await migrateCrmStages();
 await ensureCrmStageTrigger();
 // relecture en tâche de fond (quelques minutes) : ne bloque pas le démarrage
 void rereadOldInvoiceLines().catch((e) => console.error('[backfill] relecture des lignes', e));
+void defaultStockDisplayUnits().catch((e) => console.error('[backfill] unité d’affichage du stock', e));
 {
   const n = await backfillBankMatches();
   // eslint-disable-next-line no-console

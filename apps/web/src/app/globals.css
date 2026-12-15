@@ -3317,3 +3317,8 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .stock-qty.ok { background: #e6f2ea; color: #14532d; border-color: #c4e0cd; }
 .stock-qty.low { background: #fdf1dc; color: #8a4b00; border-color: #f1d39c; }
 .stock-qty.empty { background: #fbe6e4; color: #9b1c1c; border-color: #f0c2bd; }
+.stock-qty-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.stock-gallery .stock-qty-wrap, .gallery-card .stock-qty-wrap { align-items: flex-start; }
+.stock-qty-base { font-size: 0.75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.stock-display-unit { border: 0; padding: 0; margin: 0; }
+.stock-display-unit legend { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }

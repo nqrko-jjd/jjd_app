@@ -195,6 +195,8 @@ export function StockItemModal({ item, onClose, onSaved }: { item?: StockItemFul
                     const old = u.name.trim();
                     // les lignes qui s'appuient sur ce nom suivent son renommage
                     setUnits(units.map((x, j) => (j === i ? { ...x, name: e.target.value } : old && x.per === old ? { ...x, per: e.target.value.trim() } : x)));
+                    // le premier conditionnement (le sac) devient l'unité d'affichage, sauf choix contraire ; l'affichage suit un renommage
+                    if ((i === 0 && !v.displayUnitName) || (old && v.displayUnitName === old)) set('displayUnitName', e.target.value.trim());
                   }} />
                 <span className="muted" style={{ whiteSpace: 'nowrap' }}>=</span>
                 <input className="input" style={{ width: 100 }} type="number" step="any" min="0" placeholder="25" value={u.qty} onChange={(e) => setUnits(units.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} />
@@ -211,14 +213,21 @@ export function StockItemModal({ item, onClose, onSaved }: { item?: StockItemFul
           </div>
 
           {unitNames.length > 0 && (
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label htmlFor="si-display-unit">Unité affichée en priorité</label>
-              <select id="si-display-unit" className="select" value={unitNames.includes(v.displayUnitName) ? v.displayUnitName : ''} onChange={(e) => set('displayUnitName', e.target.value)}>
-                <option value="">{v.unit || 'unité de base'} (par défaut)</option>
-                {unitNames.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-              <span className="muted" style={{ fontSize: '0.75rem' }}>Ce que vous voyez en premier sur la fiche (ex. « sacs » plutôt que « kg ») — le stock reste compté en {v.unit || 'unité de base'} en coulisses.</span>
-            </div>
+            <fieldset className="field stock-display-unit" style={{ gridColumn: '1 / -1' }}>
+              <legend>Afficher le stock en</legend>
+              <div className="seg" role="radiogroup" aria-label="Afficher le stock en">
+                {[...unitNames, v.unit || 'unité de base'].map((n, k) => {
+                  const val = k === unitNames.length ? '' : n;
+                  const on = (unitNames.includes(v.displayUnitName) ? v.displayUnitName : '') === val;
+                  return <button key={n + k} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => set('displayUnitName', val)}>{n}</button>;
+                })}
+              </div>
+              <span className="muted" style={{ fontSize: '0.75rem' }}>
+                {unitNames.includes(v.displayUnitName) && factorOfUnit(v.displayUnitName) !== 1
+                  ? <>Liste, fiche et inventaire en <b>{v.displayUnitName}</b> (1 {v.displayUnitName} = {factorOfUnit(v.displayUnitName)} {v.unit}). Le poids total en {v.unit} reste indiqué à côté.</>
+                  : <>Liste, fiche et inventaire en <b>{v.unit || 'unité de base'}</b>.</>}
+              </span>
+            </fieldset>
           )}
 
           {!item && (

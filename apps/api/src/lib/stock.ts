@@ -133,3 +133,25 @@ export async function resolveStockCode(code: string) {
   const unitName = wanted && !sameName(wanted, item.unit) ? item.units.find((u) => sameName(u.name, wanted))?.name ?? null : null;
   return { item, unitName, via: 'ref' as const };
 }
+
+/**
+ * Une fois : les articles comptés au poids / volume / longueur (kg, L, m…) qui ont un conditionnement
+ * (sac, seau, rouleau…) mais aucune unité d'affichage s'affichent désormais dans ce conditionnement
+ * (le plus petit : le sac plutôt que la palette). Le stock reste compté dans l'unité de base.
+ */
+const DISPLAY_KEY = 'stockDefaultDisplayUnit1';
+export async function defaultStockDisplayUnits(): Promise<void> {
+  if (await prisma.setting.findUnique({ where: { key: DISPLAY_KEY } })) return;
+  const items = await prisma.stockItem.findMany({ where: { displayUnitName: null, units: { some: {} } }, select: { id: true, unit: true, units: { select: { name: true, factor: true } } } });
+  let n = 0;
+  for (const it of items) {
+    if (!/^(kg|g|t|l|L|cl|ml|m|m2|m²|m3|m³|mètre|metre|litre|liter)$/i.test(it.unit.trim())) continue;
+    const pick = it.units.filter((u) => u.factor > 1).sort((a, b) => a.factor - b.factor)[0];
+    if (!pick) continue;
+    await prisma.stockItem.update({ where: { id: it.id }, data: { displayUnitName: pick.name } });
+    n++;
+  }
+  await prisma.setting.upsert({ where: { key: DISPLAY_KEY }, create: { key: DISPLAY_KEY, value: { at: new Date().toISOString(), items: n } }, update: {} });
+  // eslint-disable-next-line no-console
+  console.log(`[backfill] ${n} article(s) de stock affichés dans leur conditionnement`);
+}

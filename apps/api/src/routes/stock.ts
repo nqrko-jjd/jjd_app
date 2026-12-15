@@ -12,7 +12,7 @@ import { prisma, nextCounter } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { applyStockMovement, resolveStockCode, sameName } from '../lib/stock.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { requireAuth, STOCK_READ, STOCK_MOVE, STOCK_MANAGE } from '../lib/auth.js';
+import { requireAuth, STOCK_READ, STOCK_MOVE, STOCK_MANAGE, OFFICE } from '../lib/auth.js';
 import { normalizeLocation, isRackCode } from '../lib/stock.js';
 import { attachPhotoRoutes } from '../lib/photo-upload.js';
 
@@ -247,6 +247,98 @@ stockRouter.delete(
     }
     await prisma.stockItem.delete({ where: { id } });
     res.status(204).end();
+  }),
+);
+
+/* ------------------------------------------------------------------ nettoyage des articles sans stock */
+
+/** Articles actifs sans stock (quantité ≤ 0) : ceux qui n'ont jamais servi seront supprimés, ceux qui ont un
+ *  historique (mouvements, préparation, commande) seront désactivés — jamais effacés, pour garder le grand livre. */
+async function emptyItems() {
+  const items = await prisma.stockItem.findMany({
+    where: { active: true, qty: { lte: 0 } },
+    select: { id: true, ref: true, name: true, _count: { select: { movements: true, orderLines: true, purchaseLines: true } } },
+    orderBy: { name: 'asc' },
+  });
+  return items.map((i) => ({ id: i.id, ref: i.ref, name: i.name, history: i._count.movements + i._count.orderLines + i._count.purchaseLines > 0 }));
+}
+
+stockRouter.get(
+  '/cleanup-preview',
+  requireAuth(...OFFICE),
+  asyncHandler(async (_req, res) => {
+    const items = await emptyItems();
+    res.json({ items, toDelete: items.filter((i) => !i.history).length, toDeactivate: items.filter((i) => i.history).length });
+  }),
+);
+
+stockRouter.post(
+  '/cleanup',
+  requireAuth(...OFFICE),
+  asyncHandler(async (req, res) => {
+    const { ids } = z.object({ ids: z.array(z.string()).min(1).max(5000) }).parse(req.body);
+    const wanted = new Set(ids);
+    // on recalcule au moment de valider : un article entré en stock entre-temps n'est pas touché
+    const items = (await emptyItems()).filter((i) => wanted.has(i.id));
+    const del = items.filter((i) => !i.history).map((i) => i.id);
+    const off = items.filter((i) => i.history).map((i) => i.id);
+    await prisma.$transaction([
+      prisma.stockItem.deleteMany({ where: { id: { in: del }, qty: { lte: 0 } } }),
+      prisma.stockItem.updateMany({ where: { id: { in: off }, qty: { lte: 0 } }, data: { active: false } }),
+    ]);
+    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'stock_cleanup', entity: 'StockItem', entityId: 'bulk', meta: { deleted: del.length, deactivated: off.length } } }).catch(() => undefined);
+    res.json({ deleted: del.length, deactivated: off.length, skipped: ids.length - items.length });
+  }),
+);
+
+/* ------------------------------------------------------------------ références lues sur les factures fournisseurs */
+
+/**
+ * Cherche dans les lignes des factures d'achat déjà lues (PDF) : code article du fournisseur, libellé, unité, dernier
+ * prix net — pour créer un article de stock sans retaper. Une ligne par (fournisseur, article), la plus récente.
+ */
+stockRouter.get(
+  '/purchase-refs',
+  requireAuth(...STOCK_MANAGE),
+  asyncHandler(async (req, res) => {
+    const q = String(req.query.q ?? '').trim();
+    if (q.length < 2) return res.json({ items: [] });
+    const lines = await prisma.purchaseLine.findMany({
+      where: {
+        OR: [{ code: { contains: q, ...insensitive } }, { label: { contains: q, ...insensitive } }],
+        ledgerEntry: { direction: 'purchase' },
+      },
+      select: {
+        code: true, label: true, unit: true, unitPriceHt: true, articleKey: true,
+        ledgerEntry: { select: { id: true, date: true, docNumber: true, contactId: true, supplierName: true, contact: { select: { name: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 600,
+    });
+    const groups = new Map<string, { code: string | null; label: string; unit: string | null; price: number; date: Date | null; docNumber: string | null; contactId: string | null; supplier: string; count: number }>();
+    for (const l of lines) {
+      const supplierKey = l.ledgerEntry.contactId ?? (l.ledgerEntry.supplierName ?? '').toLowerCase();
+      const key = `${supplierKey}|${l.articleKey}`;
+      const g = groups.get(key);
+      const d = l.ledgerEntry.date;
+      if (!g) {
+        groups.set(key, { code: l.code, label: l.label, unit: l.unit, price: l.unitPriceHt, date: d, docNumber: l.ledgerEntry.docNumber, contactId: l.ledgerEntry.contactId, supplier: l.ledgerEntry.contact?.name ?? l.ledgerEntry.supplierName ?? '—', count: 1 });
+      } else {
+        g.count++;
+        if (d && (!g.date || d > g.date)) Object.assign(g, { code: l.code ?? g.code, label: l.label, unit: l.unit ?? g.unit, price: l.unitPriceHt, date: d, docNumber: l.ledgerEntry.docNumber });
+      }
+    }
+    // références déjà liées à un article (pour signaler « déjà en stock »)
+    const codes = [...groups.values()].map((g) => g.code).filter(Boolean) as string[];
+    const linked = codes.length ? await prisma.stockSupplier.findMany({ where: { supplierRef: { in: codes } }, select: { supplierRef: true, contactId: true, stockItem: { select: { id: true, name: true } } } }) : [];
+    const items = [...groups.values()]
+      .sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0))
+      .slice(0, 40)
+      .map((g) => {
+        const l = linked.find((x) => x.supplierRef === g.code && (!g.contactId || x.contactId === g.contactId));
+        return { ...g, price: round2(g.price), existing: l ? { id: l.stockItem.id, name: l.stockItem.name } : null };
+      });
+    res.json({ items });
   }),
 );
 

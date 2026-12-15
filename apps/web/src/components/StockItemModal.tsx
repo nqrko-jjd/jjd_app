@@ -125,6 +125,12 @@ export function StockItemModal({ item, onClose, onSaved }: { item?: StockItemFul
           <button type="button" className="btn ghost" onClick={onClose} aria-label={tr("Fermer")}>✕</button>
         </div>
         <div className="modal-body">
+          {!item && (
+            <InvoiceRefSearch onPick={(r) => {
+              setV((p) => ({ ...p, name: r.label, unit: p.unit || mapUnit(r.unit) }));
+              setSuppliers([{ contactId: r.contactId ?? '', supplierRef: r.code ?? '', unitName: '', price: String(r.price) }]);
+            }} />
+          )}
           <div className="field" style={{ gridColumn: '1 / -1' }}>
             <label htmlFor="si-name">Nom complet * <span className="muted" style={{ fontWeight: 400 }}>— comme sur les factures</span></label>
             <input id="si-name" className="input" required value={v.name} onChange={(e) => set('name', e.target.value)} placeholder="KNAUF MP75 25KG" />
@@ -254,6 +260,60 @@ export function StockItemModal({ item, onClose, onSaved }: { item?: StockItemFul
           <button type="submit" className="btn primary" disabled={busy}>{busy ? tr("Enregistrement…") : tr("Enregistrer")}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+interface PurchaseRef { code: string | null; label: string; unit: string | null; price: number; date: string | null; docNumber: string | null; contactId: string | null; supplier: string; count: number; existing: { id: string; name: string } | null }
+
+/** Unité lue sur la facture (ST, PCE, KG, M2…) → unité de base du stock. */
+function mapUnit(u: string | null): string {
+  const k = (u ?? '').trim().toLowerCase().replace(/\.$/, '');
+  if (!k) return '';
+  if (['st', 'stk', 'stuk', 'pce', 'pc', 'pcs', 'pièce', 'piece', 'u', 'un', 'unit', 'ea', 'x'].includes(k)) return 'u';
+  if (['kg', 'kgs'].includes(k)) return 'kg';
+  if (['m2', 'm²', 'mq'].includes(k)) return 'm²';
+  if (['m3', 'm³'].includes(k)) return 'm³';
+  if (['l', 'lt', 'ltr', 'liter', 'litre'].includes(k)) return 'L';
+  if (['m', 'mtr', 'mètre', 'metre', 'lm', 'ml'].includes(k)) return k === 'ml' ? 'ml' : 'm';
+  if (['sac', 'zak', 'zakken'].includes(k)) return 'sac';
+  return u!.trim();
+}
+
+/** Recherche dans les lignes des factures fournisseurs déjà lues, pour pré-remplir l'article (nom, fournisseur, réf., prix). */
+function InvoiceRefSearch({ onPick }: { onPick: (r: PurchaseRef) => void }) {
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState<PurchaseRef[] | null>(null);
+  const [picked, setPicked] = useState<PurchaseRef | null>(null);
+  useEffect(() => {
+    if (q.trim().length < 2) { setItems(null); return; }
+    let alive = true;
+    const t = setTimeout(() => {
+      api<{ items: PurchaseRef[] }>(`/api/stock/purchase-refs?q=${encodeURIComponent(q.trim())}`).then((r) => { if (alive) setItems(r.items); }).catch(() => { if (alive) setItems([]); });
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [q]);
+  const fmt = (n: number) => new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' }).format(n);
+  return (
+    <div className="field stock-invref" style={{ gridColumn: '1 / -1' }}>
+      <label htmlFor="si-invref">Reprendre d’une facture fournisseur <span className="muted" style={{ fontWeight: 400 }}>— nom, fournisseur, réf. et dernier prix lus sur les PDF reçus</span></label>
+      <input id="si-invref" className="input" value={q} onChange={(e) => { setQ(e.target.value); setPicked(null); }} placeholder="ex. MP75, colle, 0532…" autoComplete="off" />
+      {picked && <span className="muted" style={{ fontSize: '0.8rem' }}>Repris de {picked.supplier}{picked.docNumber ? `, facture ${picked.docNumber}` : ''} — vérifiez l’unité et complétez si besoin.{!picked.contactId && ' Fournisseur non relié à une fiche : choisissez-le ci-dessous.'}</span>}
+      {!picked && items && (
+        items.length === 0 ? <span className="muted" style={{ fontSize: '0.8rem' }}>Rien trouvé sur les factures lues.</span> : (
+          <ul className="stock-invref-list" role="listbox" aria-label="Lignes de factures fournisseurs">
+            {items.map((r, i) => (
+              <li key={i}>
+                <button type="button" role="option" aria-selected={false} onClick={() => { setPicked(r); onPick(r); }}>
+                  <span className="stock-invref-main"><b>{r.label}</b>{r.code && <span className="muted"> · réf. {r.code}</span>}</span>
+                  <span className="stock-invref-sub">{r.supplier} · {fmt(r.price)}{r.unit ? ` / ${r.unit}` : ''} · {r.date ? new Date(r.date).toLocaleDateString('fr-BE') : '—'}{r.count > 1 ? ` · acheté ${r.count} fois` : ''}</span>
+                  {r.existing && <span className="badge plain" style={{ fontSize: '0.7rem' }}>déjà en stock : {r.existing.name}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
     </div>
   );
 }

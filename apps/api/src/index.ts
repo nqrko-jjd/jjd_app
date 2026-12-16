@@ -17,6 +17,7 @@ import { backfillBankMatches } from './lib/bank-match.js';
 import { migrateCrmStages, ensureCrmStageTrigger } from './lib/crm-sync.js';
 import { rereadOldInvoiceLines } from './lib/purchase-lines.js';
 import { defaultStockDisplayUnits } from './lib/stock.js';
+import { resumeCampaignSends } from './routes/campaigns.js';
 import { backfillWorksiteGeo } from './lib/worksite-geo.js';
 import { pontoConfigured } from './lib/ponto.js';
 import { syncPonto } from './lib/ponto-sync.js';
@@ -78,6 +79,7 @@ await migrateCrmStages();
 await ensureCrmStageTrigger();
 // relecture en tâche de fond (quelques minutes) : ne bloque pas le démarrage
 void rereadOldInvoiceLines().catch((e) => console.error('[backfill] relecture des lignes', e));
+void resumeCampaignSends().catch((e) => console.error('[campagne] reprise des envois', e));
 void defaultStockDisplayUnits().catch((e) => console.error('[backfill] unité d’affichage du stock', e));
 {
   const n = await backfillBankMatches();

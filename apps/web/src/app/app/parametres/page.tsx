@@ -19,7 +19,7 @@ interface PriceItem {
 
 export default function ParametresPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'company' | 'library' | 'pointage' | 'depot' | 'users' | 'io'>('company');
+  const [tab, setTab] = useState<'company' | 'library' | 'pointage' | 'depot' | 'users' | 'io' | 'mailing'>('company');
   const admin = user?.role === 'admin';
   return (
     <>
@@ -30,12 +30,14 @@ export default function ParametresPage() {
         <button className={tab === 'library' ? 'on' : ''} onClick={() => setTab('library')}>Bibliothèque de prix</button>
         <button className={tab === 'pointage' ? 'on' : ''} onClick={() => setTab('pointage')}>{tr("Pointage")}</button>
         <button className={tab === 'io' ? 'on' : ''} onClick={() => setTab('io')}>Import / Export</button>
+        {(admin || user?.role === 'office') && <button className={tab === 'mailing' ? 'on' : ''} onClick={() => setTab('mailing')}>Envoi des campagnes</button>}
         {admin && <button className={tab === 'users' ? 'on' : ''} onClick={() => setTab('users')}>Utilisateurs</button>}
       </div>
       {tab === 'company' ? <CompanyForm canEdit={admin} />
         : tab === 'depot' ? <DepotForm canEdit={admin} />
         : tab === 'library' ? <PriceLibrary />
         : tab === 'users' ? <UsersTab />
+        : tab === 'mailing' ? <BrevoForm />
         : tab === 'io' ? <ImportExportTab />
         : <GeoForm canEdit={admin} />}
     </>
@@ -475,5 +477,64 @@ function PriceLibrary() {
         </div>
       )}
     </>
+  );
+}
+
+/** Branchement de Brevo pour l'envoi des campagnes : la clé API se colle ici (jamais réaffichée). */
+function BrevoForm() {
+  type St = { configured: boolean; ok?: boolean; error?: string; account?: string; fromEnv?: boolean; senders?: { email: string; active: boolean }[]; credits?: { type: string; credits: number; unit: string | null }[]; webhookUrl: string | null };
+  const { data, loading, reload } = useApi<St>('/api/campaigns/sending/status');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
+  async function saveKey(k: string | null) {
+    setBusy(true); setErr('');
+    try { await api('/api/campaigns/sending/key', { method: 'PUT', body: { key: k } }); setKey(''); reload(); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Enregistrement impossible.'); } finally { setBusy(false); }
+  }
+  if (loading && !data) return <SkeletonRows />;
+  return (
+    <div className="card" style={{ padding: '1.1rem 1.2rem', display: 'flex', flexDirection: 'column', gap: '0.9rem', maxWidth: 760 }}>
+      <div>
+        <h2 className="card-title" style={{ margin: 0 }}>Envoi des campagnes (Brevo)</h2>
+        <p className="muted" style={{ margin: '0.3rem 0 0', fontSize: '0.88rem' }}>Les campagnes partent par Brevo, un mail personnalisé par destinataire. Désinscriptions, adresses rejetées et plaintes reviennent automatiquement dans l’application.</p>
+      </div>
+      {data?.configured && data.ok && (
+        <div className="banner info" role="status">Branché sur le compte <b>{data.account}</b>{data.credits?.length ? ` · ${data.credits.map((c) => `${c.credits} ${c.unit === 'sendLimit' ? 'mails disponibles' : 'crédits'}`).join(' · ')}` : ''}.</div>
+      )}
+      {data?.configured && !data.ok && <p className="state error" role="alert">La clé enregistrée ne fonctionne pas : {data.error}</p>}
+      {data?.fromEnv ? <p className="muted">La clé est définie sur le serveur (BREVO_API_KEY).</p> : (
+        <div className="field">
+          <label htmlFor="brevo-key">{data?.configured ? 'Remplacer la clé API Brevo' : 'Clé API Brevo'}</label>
+          <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+            <input id="brevo-key" className="input" type="password" autoComplete="off" style={{ flex: 1, minWidth: 260 }} placeholder="xkeysib-…" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button type="button" className="btn primary" disabled={busy || key.trim().length < 20} onClick={() => saveKey(key.trim())}>Enregistrer</button>
+            {data?.configured && <button type="button" className="btn ghost" disabled={busy} onClick={() => { if (window.confirm('Débrancher Brevo ? Plus aucune campagne ne pourra partir.')) saveKey(null); }}>Débrancher</button>}
+          </div>
+          <span className="muted" style={{ fontSize: '0.78rem' }}>Brevo → menu du compte → SMTP &amp; API → Clés API → « Générer une nouvelle clé ». Elle est gardée sur le serveur et n’est plus jamais affichée.</span>
+        </div>
+      )}
+      {err && <p className="state error" role="alert">{err}</p>}
+      {data?.configured && data.ok && (
+        <>
+          <div className="field">
+            <label>Adresses d’envoi validées chez Brevo</label>
+            {data.senders?.length ? <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>{data.senders.map((s) => <li key={s.email}>{s.email} {s.active ? <span className="badge ok">validée</span> : <span className="badge warn">à valider</span>}</li>)}</ul>
+              : <p className="muted" style={{ margin: 0 }}>Aucune : ajoutez commercial@jjd-consult.be dans Brevo → Expéditeurs, domaines et IP.</p>}
+          </div>
+          {data.webhookUrl && (
+            <div className="field">
+              <label htmlFor="brevo-hook">Adresse du webhook (à coller dans Brevo)</label>
+              <div className="row" style={{ gap: '0.4rem' }}>
+                <input id="brevo-hook" className="input" readOnly value={data.webhookUrl} style={{ flex: 1, minWidth: 0 }} onFocus={(e) => e.currentTarget.select()} />
+                <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(data.webhookUrl!); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? 'Copié' : 'Copier'}</button>
+              </div>
+              <span className="muted" style={{ fontSize: '0.78rem' }}>Brevo → Transactionnel → Paramètres → Webhook → « Ajouter » : collez cette adresse et cochez Délivré, Rejet définitif, Rejet temporaire, Bloqué, Adresse invalide, Plainte, Désinscrit, Ouvert, Cliqué.</span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

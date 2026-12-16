@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db.js';
 import { asyncHandler } from '../lib/http.js';
 import { sendMail } from '../lib/mail.js';
+import { readUnsubscribeToken } from '../lib/brevo.js';
 
 export const publicRouter = Router();
 
@@ -67,6 +68,37 @@ publicRouter.post(
       noteLines.join('\n') + `\n\nPipeline : opportunité ${opp.id}`,
     );
 
+    res.json({ ok: true });
+  }),
+);
+
+/* ------------------------------------------------------------------ désinscription des campagnes */
+
+/** Ce que la page de désinscription affiche (adresse masquée, déjà désinscrit ou non). */
+publicRouter.get(
+  '/unsubscribe/:token',
+  asyncHandler(async (req, res) => {
+    const t = readUnsubscribeToken(req.params.token!);
+    if (!t) return res.status(404).json({ error: 'Lien de désinscription invalide.' });
+    const done = await prisma.marketingOptOut.findUnique({ where: { email: t.email } });
+    const [user, domain] = t.email.split('@');
+    res.json({ email: `${user!.slice(0, 2)}${'•'.repeat(Math.max(1, user!.length - 2))}@${domain}`, unsubscribed: !!done });
+  }),
+);
+
+/** Désinscription (bouton de la page, ou « en un clic » depuis Gmail / Outlook : POST List-Unsubscribe=One-Click). */
+publicRouter.post(
+  '/unsubscribe/:token',
+  asyncHandler(async (req, res) => {
+    const t = readUnsubscribeToken(req.params.token!);
+    if (!t) return res.status(404).json({ error: 'Lien de désinscription invalide.' });
+    const camp = t.campaignId ? await prisma.marketingCampaign.findUnique({ where: { id: t.campaignId }, select: { name: true } }) : null;
+    await prisma.marketingOptOut.upsert({
+      where: { email: t.email },
+      create: { email: t.email, reason: 'unsubscribe', source: camp ? `Lien de désinscription — campagne « ${camp.name} »` : 'Lien de désinscription' },
+      update: {},
+    });
+    if (t.campaignId) await prisma.marketingSend.updateMany({ where: { campaignId: t.campaignId, email: t.email }, data: { status: 'unsubscribed' } });
     res.json({ ok: true });
   }),
 );

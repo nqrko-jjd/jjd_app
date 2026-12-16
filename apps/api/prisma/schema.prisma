@@ -707,7 +707,7 @@ model MarketingSegment {
 model MarketingCampaign {
   id          String   @id @default(cuid())
   name        String
-  status      String   @default("draft") // draft (seul état possible pour l'instant)
+  status      String   @default("draft") // draft | sending | sent
   audience    Json // { mode: 'ids' | 'filters' | 'segment', ids?, filters?, segmentId?, include?: 'all' | 'generic' }
   senderName  String   @default("JJD Consult")
   senderEmail String   @default("info@jjd-consult.be")
@@ -719,10 +719,40 @@ model MarketingCampaign {
   clientKey   String?  @unique // idempotence de la création (double clic, réseau)
   createdById String?
   updatedById String?
+  sentById    String? // qui a lancé l'envoi
+  sendStartedAt DateTime?
+  sentAt      DateTime? // envoi terminé
+  sends       MarketingSend[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([status, updatedAt])
+}
+
+/** Un destinataire d'une campagne envoyée (une ligne par adresse : jamais deux envois à la même adresse). */
+model MarketingSend {
+  id         String            @id @default(cuid())
+  campaignId String
+  campaign   MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  email      String // en minuscules
+  name       String?
+  firstName  String? // pour {{prenom}} au moment de l'envoi
+  lastName   String?
+  contactId  String?
+  personId   String?
+  language   String
+  status     String            @default("queued") // queued | sent | failed | delivered | bounced | complaint | unsubscribed
+  providerId String? // identifiant Brevo du message
+  error      String?
+  sentAt     DateTime?
+  openedAt   DateTime?
+  clickedAt  DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@unique([campaignId, email])
+  @@index([providerId])
+  @@index([campaignId, status])
 }
 
 /** Liste d'opposition centrale : plus aucun mailing vers cette adresse, quelle que soit la fiche (désinscription, demande, plainte). */

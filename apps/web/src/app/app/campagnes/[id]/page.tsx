@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Users, AtSign, Type, FileText, Eye, Monitor, Smartphone, AlertTriangle, Info, CheckCircle2, Copy, Trash2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Users, AtSign, Type, FileText, Eye, Monitor, Smartphone, AlertTriangle, Info, CheckCircle2, Copy, Trash2, RefreshCw, Send } from 'lucide-react';
 import { useApi } from '@/lib/use-api';
 import { useAuth } from '@/lib/auth';
 import MailBuilder, { type Block, type Design } from '@/components/campaigns/MailBuilder';
@@ -44,6 +44,7 @@ export default function CampaignEditor() {
   const [conflict, setConflict] = useState('');
   const [err, setErr] = useState('');
   const [lang, setLang] = useState<Lang>('fr');
+  const [sending, setSending] = useState(false);
   const { user } = useAuth();
   const isSales = user?.role === 'sales';
   const owners = useApi<{ items: { id: string; name: string }[] }>(isSales ? null : '/api/prospects/owners').data?.items ?? [];
@@ -85,6 +86,7 @@ export default function CampaignEditor() {
   if (error || !data || !draft) return <ErrorState message={error ?? 'Campagne introuvable'} onRetry={reload} />;
   const a = data.audience;
   const errors = data.checks.filter((c) => c.level === 'error');
+  if (draft.status !== 'draft') return <SentView id={id} name={draft.name} onDuplicate={async () => { const r = await api<{ campaign: { id: string } }>(`/api/campaigns/${id}/duplicate`, { method: 'POST', body: {} }); router.push(`/app/campagnes/${r.campaign.id}`); }} />;
 
   return (
     <div className="campaign-editor">
@@ -96,15 +98,17 @@ export default function CampaignEditor() {
           <div className="campaign-state" role="status" aria-live="polite">
             <span className="badge plain">Brouillon</span>
             {dirty ? <span className="campaign-dirty">Modifications non enregistrées</span> : <span className="muted">Brouillon enregistré{savedAt ? ` le ${formatDateBE(savedAt)} à ${new Date(savedAt).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>}
-            <span className="muted">· envoi non activé</span>
+            <span className="muted">· {a.counts.eligible} destinataire{a.counts.eligible > 1 ? 's' : ''}</span>
           </div>
         </div>
         <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
           <button className="btn ghost" onClick={async () => { const r = await api<{ campaign: { id: string } }>(`/api/campaigns/${id}/duplicate`, { method: 'POST', body: {} }); router.push(`/app/campagnes/${r.campaign.id}`); }}><Copy size={14} aria-hidden /> Dupliquer</button>
           <button className="btn ghost" onClick={async () => { if (!confirm('Supprimer ce brouillon ?')) return; await api(`/api/campaigns/${id}`, { method: 'DELETE' }); router.push('/app/campagnes'); }}><Trash2 size={14} aria-hidden /> Supprimer</button>
-          <button className="btn primary" disabled={!dirty || saving} onClick={() => save()}>{saving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</button>
+          <button className={`btn${dirty ? ' primary' : ''}`} disabled={!dirty || saving} onClick={() => save()}>{saving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</button>
+          <button className={`btn${dirty ? '' : ' primary'}`} onClick={() => setSending(true)}><Send size={14} aria-hidden /> Envoyer…</button>
         </div>
       </header>
+      {sending && <SendDialog id={id} draft={draft} dirty={dirty} eligible={a.counts.eligible} byLanguage={a.counts.byLanguage} errors={errors} userEmail={user?.email ?? ''} recipients={a.recipients} onClose={() => setSending(false)} onSent={() => { setSending(false); reload(); }} />}
       {conflict && <div className="banner warn" role="alert"><strong>Conflit :</strong> {conflict} <button className="btn small" onClick={discardAndReload}><RefreshCw size={13} aria-hidden /> Recharger la dernière version</button></div>}
       {err && <p className="state error" role="alert">{err}</p>}
 
@@ -309,6 +313,128 @@ function PreviewPanel({ id, draft, recipients, checks, dirty }: { id: string; dr
           )}
         </>}
       </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ envoi */
+
+function SendDialog({ id, draft, dirty, eligible, byLanguage, errors, userEmail, recipients, onClose, onSent }: {
+  id: string; draft: Campaign; dirty: boolean; eligible: number; byLanguage: Record<string, number>; errors: Check[]; userEmail: string; recipients: Recipient[]; onClose: () => void; onSent: () => void;
+}) {
+  const status = useApi<{ configured: boolean; ok?: boolean; error?: string; senders?: { email: string; active: boolean }[]; credits?: { type: string; credits: number; unit: string | null }[] }>('/api/campaigns/sending/status');
+  const [to, setTo] = useState(userEmail);
+  const [testLang, setTestLang] = useState<Lang>(draft.languages[0] ?? 'fr');
+  const [testMsg, setTestMsg] = useState('');
+  const [busy, setBusy] = useState<'' | 'test' | 'send'>('');
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState(false);
+  const st = status.data;
+  const senderOk = !st?.senders?.length || st.senders.some((x) => x.email === draft.senderEmail.toLowerCase() && x.active);
+  const blocked = dirty ? 'Enregistrez d’abord le brouillon.' : errors.length ? 'Il reste des erreurs dans « Aperçu et contrôles ».' : !eligible ? 'Aucun destinataire éligible.' : !st ? '' : !st.configured ? 'L’envoi n’est pas encore branché : le bureau doit ajouter la clé Brevo (Paramètres → Envoi des campagnes).' : !st.ok ? `Brevo injoignable : ${st.error ?? ''}` : !senderOk ? `L’adresse ${draft.senderEmail} n’est pas validée chez Brevo.` : '';
+  async function test() {
+    setBusy('test'); setErr(''); setTestMsg('');
+    try { const r = await api<{ as: { email: string; name: string } | null }>(`/api/campaigns/${id}/test`, { method: 'POST', body: { lang: testLang, to } }); setTestMsg(`Envoyé à ${to}${r.as ? `, comme si c’était ${r.as.name}` : ''}. Vérifiez la boîte de réception (et les indésirables).`); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Envoi d’essai impossible.'); } finally { setBusy(''); }
+  }
+  async function send() {
+    setBusy('send'); setErr('');
+    try { await api(`/api/campaigns/${id}/send`, { method: 'POST', body: { version: draft.version, confirm: true } }); onSent(); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Envoi impossible.'); } finally { setBusy(''); }
+  }
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="send-title" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head"><h2 id="send-title">Envoyer la campagne</h2><button type="button" className="btn ghost" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-body" style={{ display: 'block' }}>
+          <dl className="send-facts">
+            <dt>De</dt><dd>{draft.senderName} &lt;{draft.senderEmail}&gt;</dd>
+            {draft.replyTo && <><dt>Réponses à</dt><dd>{draft.replyTo}</dd></>}
+            <dt>Destinataires</dt><dd><b>{eligible}</b> ({(['fr', 'nl', 'en'] as Lang[]).filter((l) => byLanguage[l]).map((l) => `${l.toUpperCase()} ${byLanguage[l]}`).join(' · ')})</dd>
+            {st?.credits?.[0] && <><dt>Crédit Brevo</dt><dd>{st.credits.map((c) => `${c.credits} ${c.unit === 'sendLimit' ? 'mails' : 'crédits'}`).join(' · ')}</dd></>}
+          </dl>
+
+          <fieldset className="send-test">
+            <legend>1. Envoi d’essai (conseillé)</legend>
+            <p className="muted" style={{ margin: '0 0 0.4rem', fontSize: '0.85rem' }}>Le vrai mail, avec le prénom et la société d’un destinataire, envoyé à vous seul (objet précédé de [TEST]).</p>
+            <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+              <label className="sr-only" htmlFor="send-test-to">Adresse de l’essai</label>
+              <input id="send-test-to" className="input" type="email" style={{ flex: 1, minWidth: 200 }} value={to} onChange={(e) => setTo(e.target.value)} />
+              {draft.languages.length > 1 && <select className="select" aria-label="Langue de l’essai" value={testLang} onChange={(e) => setTestLang(e.target.value as Lang)}>{draft.languages.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}</select>}
+              <button type="button" className="btn" disabled={!!busy || dirty || !st?.configured || !st?.ok || !/^\S+@\S+\.\S+$/.test(to)} onClick={test}>{busy === 'test' ? 'Envoi…' : 'Envoyer l’essai'}</button>
+            </div>
+            {testMsg && <p className="send-ok" role="status"><CheckCircle2 size={14} aria-hidden /> {testMsg}</p>}
+          </fieldset>
+
+          <fieldset className="send-test">
+            <legend>2. Envoi réel</legend>
+            {blocked ? <p className="state error" role="alert" style={{ margin: 0 }}>{blocked}</p> : (
+              <label className="row" style={{ gap: '0.45rem', alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>J’ai relu l’aperçu. J’envoie à <b>{eligible} destinataire{eligible > 1 ? 's' : ''}</b> ; une fois parti, le mail ne peut plus être rappelé.</span>
+              </label>
+            )}
+          </fieldset>
+          {recipients.length > 0 && <details className="send-list"><summary>Voir les {recipients.length} adresses</summary><ul>{recipients.map((r) => <li key={r.email}>{r.email} <span className="muted">· {r.contactName}</span></li>)}</ul></details>}
+          {err && <p className="state error" role="alert">{err}</p>}
+        </div>
+        <div className="modal-foot row" style={{ justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
+          <button type="button" className="btn primary" disabled={!!blocked || !ok || !!busy} onClick={send}><Send size={14} aria-hidden /> {busy === 'send' ? 'Lancement…' : `Envoyer à ${eligible}`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SendRow { email: string; name: string | null; contactId: string | null; language: string; status: string; error: string | null; sentAt: string | null; openedAt: string | null; clickedAt: string | null }
+interface SendStats { total: number; queued: number; sent: number; delivered: number; failed: number; bounced: number; complaints: number; unsubscribed: number; opened: number; clicked: number }
+const SEND_LABEL: Record<string, string> = { queued: 'En attente', sent: 'Envoyé', delivered: 'Délivré', failed: 'Échec', bounced: 'Rejeté', complaint: 'Signalé indésirable', unsubscribed: 'Désinscrit' };
+
+/** Campagne envoyée (ou en cours) : ce qui est parti, ce qui a été lu, ce qui a échoué. */
+function SentView({ id, name, onDuplicate }: { id: string; name: string; onDuplicate: () => void }) {
+  const { data, reload } = useApi<{ status: string; sentAt: string | null; sendStartedAt: string | null; stats: SendStats; rows: SendRow[] }>(`/api/campaigns/${id}/sends`);
+  useEffect(() => { if (data?.status !== 'sending') return; const t = setInterval(reload, 3000); return () => clearInterval(t); }, [data?.status, reload]);
+  const s = data?.stats;
+  const pct = (n: number) => (s && s.sent ? `${Math.round((100 * n) / s.sent)} %` : '—');
+  return (
+    <div className="campaign-editor">
+      <Link href="/app/campagnes" className="back-link"><ArrowLeft size={15} aria-hidden /> Campagnes</Link>
+      <header className="campaign-head">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h1 className="campaign-name" style={{ border: 0 }}>{name}</h1>
+          <div className="campaign-state">
+            {data?.status === 'sending' ? <span className="badge info">Envoi en cours… {s ? `${s.total - s.queued} / ${s.total}` : ''}</span> : <span className="badge ok">Envoyée</span>}
+            {data?.sentAt && <span className="muted">le {formatDateBE(data.sentAt)} à {new Date(data.sentAt).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}</span>}
+          </div>
+        </div>
+        <button className="btn" onClick={onDuplicate}><Copy size={14} aria-hidden /> Dupliquer pour une relance</button>
+      </header>
+      {s && (
+        <div className="campaign-kpis" style={{ marginBottom: '1rem' }}>
+          <div><b>{s.sent}</b><span>envoyés sur {s.total}</span></div>
+          <div><b>{s.opened}</b><span>ouverts ({pct(s.opened)})</span></div>
+          <div><b>{s.clicked}</b><span>clics ({pct(s.clicked)})</span></div>
+          <div><b>{s.bounced + s.failed}</b><span>rejetés ou en échec</span></div>
+          <div><b>{s.unsubscribed + s.complaints}</b><span>désinscrits{s.complaints ? ` (dont ${s.complaints} plainte${s.complaints > 1 ? 's' : ''})` : ''}</span></div>
+        </div>
+      )}
+      <p className="muted" style={{ fontSize: '0.82rem' }}>Les ouvertures sont approximatives : certaines messageries les bloquent, d’autres les déclenchent toutes seules. Les adresses rejetées, désinscrites ou plaintives ne recevront plus aucune campagne.</p>
+      {data && (
+        <div className="tbl-wrap campaign-tbl-wrap"><table className="tbl">
+          <thead><tr><th>Adresse</th><th>Langue</th><th>État</th><th>Ouvert</th><th>Clic</th><th>Détail</th></tr></thead>
+          <tbody>{data.rows.map((r) => (
+            <tr key={r.email}>
+              <td>{r.contactId ? <Link href={`/app/prospects/${r.contactId}`}>{r.email}</Link> : r.email}{r.name && <div className="muted prospect-sub">{r.name}</div>}</td>
+              <td>{r.language.toUpperCase()}</td>
+              <td><span className={`badge ${['failed', 'bounced', 'complaint'].includes(r.status) ? 'warn' : r.status === 'queued' ? 'plain' : 'ok'}`}>{SEND_LABEL[r.status] ?? r.status}</span></td>
+              <td>{r.openedAt ? formatDateBE(r.openedAt) : '—'}</td>
+              <td>{r.clickedAt ? formatDateBE(r.clickedAt) : '—'}</td>
+              <td className="muted">{r.error ?? ''}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
     </div>
   );
 }

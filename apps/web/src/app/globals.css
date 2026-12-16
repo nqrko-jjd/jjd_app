@@ -3322,3 +3322,11 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .stock-qty-base { font-size: 0.75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .stock-display-unit { border: 0; padding: 0; margin: 0; }
 .stock-display-unit legend { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }
+.send-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.8rem; margin: 0 0 0.8rem; font-size: 0.9rem; }
+.send-facts dt { color: var(--ink-2); }
+.send-facts dd { margin: 0; overflow-wrap: anywhere; }
+.send-test { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0 0 0.7rem; }
+.send-test legend { font-weight: 600; font-size: 0.88rem; padding: 0 0.3rem; }
+.send-ok { display: flex; gap: 0.35rem; align-items: flex-start; color: var(--primary); font-size: 0.85rem; margin: 0.5rem 0 0; }
+.send-list { font-size: 0.85rem; }
+.send-list ul { margin: 0.4rem 0 0; padding-left: 1.1rem; max-height: 180px; overflow: auto; }

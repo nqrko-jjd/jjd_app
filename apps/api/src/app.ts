@@ -36,6 +36,7 @@ import { pvRouter } from './routes/pv.js';
 import { settingsRouter } from './routes/settings.js';
 import { entityScopeMiddleware } from './lib/entity-scope.js';
 import { publicRouter } from './routes/public.js';
+import { brevoHookRouter } from './routes/campaigns.js';
 import { worksiteReportsRouter, reportsRouter } from './routes/reports.js';
 import { worksiteTasksRouter, tasksRouter, worksitePhasesRouter, phasesRouter } from './routes/tasks.js';
 import { materielRouter } from './routes/materiel.js';
@@ -90,6 +91,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicRouter);
+  app.use('/api/brevo-webhook', brevoHookRouter); // événements Brevo (livré, rejeté, ouvert…), protégé par un jeton dans l'adresse
   app.use('/api/client-errors', clientErrorsRouter);
   app.use('/api/portal', portalRouter);
   app.use('/api/worksites/:worksiteId/thread', threadRouter);

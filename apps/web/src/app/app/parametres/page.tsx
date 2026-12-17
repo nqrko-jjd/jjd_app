@@ -168,6 +168,17 @@ function UsersTab() {
     await api(`/api/users/${id}`, { method: 'PATCH', body: { active } });
     reload();
   }
+  async function changeLogin(id: string, current: string) {
+    const typed = prompt('Nouvel identifiant de connexion (e-mail ou n° de GSM) :', current);
+    if (typed === null || !typed.trim() || typed.trim() === current) return;
+    try {
+      const r = await api<{ user: { login: string } }>(`/api/users/${id}`, { method: 'PATCH', body: { email: typed.trim() } });
+      setMsg(`Identifiant changé : la personne se connecte maintenant avec ${r.user.login} (même mot de passe qu'avant).`);
+      reload();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
   async function resetPassword(id: string) {
     const typed = prompt('Nouveau mot de passe pour ce compte (6 caractères minimum). Laisse vide pour en générer un automatiquement.');
     if (typed === null) return;
@@ -247,6 +258,7 @@ function UsersTab() {
                 </td>
                 <td className="muted" style={{ fontSize: '0.82rem' }}>{u.lastLoginAt ? formatDateBE(u.lastLoginAt) : 'Jamais'}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => changeLogin(u.id, loginLabel(u.email))}>Changer l'e-mail</button>
                   <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => resetPassword(u.id)}>Réinitialiser mdp</button>
                   <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => removeUser(u.id)}>{tr("Supprimer")}</button>
                 </td>

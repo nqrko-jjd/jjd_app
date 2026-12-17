@@ -89,7 +89,7 @@ usersRouter.patch(
   '/:id',
   requireAuth('admin'),
   asyncHandler(async (req, res) => {
-    const { role, active, portalAccess, personId, portalRole } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null; portalRole?: string | null };
+    const { role, active, portalAccess, personId, portalRole, email: rawEmail } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null; portalRole?: string | null; email?: string };
     if (req.params.id === req.user!.id && (active === false || (role && role !== 'admin'))) {
       throw new HttpError(409, 'Impossible de te désactiver ou de changer ton propre rôle depuis cet écran.');
     }
@@ -99,6 +99,13 @@ usersRouter.patch(
       data.role = role;
     }
     if (active !== undefined) data.active = !!active;
+    // changer l'identifiant (e-mail ou GSM) — ex. remplacer une adresse de démo par la vraie adresse du client
+    if (rawEmail !== undefined) {
+      const { email, phone } = parseNewLogin(rawEmail);
+      const taken = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken && taken.id !== req.params.id) throw new HttpError(409, phone ? 'Ce numéro de GSM est déjà utilisé' : 'Cet e-mail est déjà pris');
+      data.email = email;
+    }
     if (portalAccess !== undefined) data.portalAccess = portalAccess === 'limited' ? 'limited' : 'full';
     // « gérant » : désigné ici par JJD, uniquement pour un compte syndic / promoteur (il gère ensuite ses gestionnaires)
     if (portalRole !== undefined) {
@@ -123,7 +130,7 @@ usersRouter.patch(
       data.personId = personId || null;
     }
     const user = await prisma.user.update({ where: { id: req.params.id }, data });
-    res.json({ user: { id: user.id, role: user.role, active: user.active, portalAccess: user.portalAccess, portalRole: user.portalRole } });
+    res.json({ user: { id: user.id, email: user.email, login: loginLabel(user.email), role: user.role, active: user.active, portalAccess: user.portalAccess, portalRole: user.portalRole } });
   }),
 );
 

@@ -43,7 +43,15 @@ const PORTAL_PDF_DIR = path.join(UPLOADS_DIR, 'documents');
 const pdfBasename = (n: string) => path.basename(n);
 const portalPdfPath = (safe: string) => path.join(PORTAL_PDF_DIR, safe);
 
-const OPEN_STATUSES: WorksiteStatus[] = ['scheduled', 'in_progress', 'on_hold', 'done', 'to_invoice'];
+// « En cours » pour le client = travaux pas encore finis (des travaux terminés mais pas encore facturés n'y sont plus)
+const OPEN_STATUSES: WorksiteStatus[] = ['to_plan', 'scheduled', 'in_progress', 'on_hold'];
+// les onglets de la liste des interventions regroupent les statuts internes comme le client les voit
+const STATUS_GROUPS: Record<string, WorksiteStatus[]> = {
+  open: OPEN_STATUSES,
+  done: ['done', 'to_invoice'],
+  invoiced: ['invoiced', 'closed'],
+  lead: ['lead', 'quote_needed', 'quote_sent'],
+};
 
 // statut côté client : son parcours (demande → devis → travaux → facture à régler → réglé), jamais le
 // vocabulaire interne (« À facturer », « Devis à faire »)
@@ -380,7 +388,9 @@ portalRouter.get(
     const full = portalFull(u);
     // Client particulier (pas syndic, pas résident d'un immeuble) avec un seul chantier ouvert :
     // on met en avant sa progression, comme la maquette ("Avancement des travaux").
-    const single = scopeKind === 'client' && open.length === 1 ? open[0]! : null;
+    // (un chantier fini mais pas encore facturé garde sa carte d'avancement, à 100 %)
+    const followed = worksites.filter((w) => [...OPEN_STATUSES, 'done', 'to_invoice'].includes(w.status));
+    const single = scopeKind === 'client' && followed.length === 1 ? followed[0]! : null;
     const covers = await coverByWorksite(worksites.slice(0, 6).map((w) => w.id).concat(single ? [single.id] : []));
     const singleProject = single ? {
       id: single.id, ref: single.ref, title: single.title,
@@ -491,7 +501,7 @@ portalRouter.get(
     const { status, buildingId, q: qRaw } = z.object({ status: z.string().max(40).optional(), buildingId: z.string().max(60).optional(), q: z.string().max(100).optional() }).parse(req.query);
     const q = qRaw?.toLowerCase();
     const extra: Record<string, unknown> = {};
-    if (status === 'open') extra.status = { in: OPEN_STATUSES };
+    if (status && STATUS_GROUPS[status]) extra.status = { in: STATUS_GROUPS[status] };
     else if (status) extra.status = status;
     if (buildingId) extra.acpId = buildingId;
     if (q) extra.OR = [{ ref: { contains: q, ...insensitive } }, { title: { contains: q, ...insensitive } }];

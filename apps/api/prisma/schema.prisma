@@ -84,6 +84,7 @@ model User {
   portalCanRequest  Boolean @default(true) // peut introduire une demande d'intervention ou de SAV
   invitedById       String?
   portalBuildings   PortalUserBuilding[]
+  portalWorksites   PortalWorksiteGuest[] @relation("PortalWorksiteGuestUser")
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
 
@@ -536,6 +537,7 @@ model Worksite {
   @@index([entity])
   @@index([ref])
   ledgerAllocations LedgerAllocation[]
+  portalGuests PortalWorksiteGuest[]
 }
 
 /// Opportunité commerciale — le pipeline CRM.
@@ -2241,6 +2243,21 @@ model PaymentCard {
   updatedAt  DateTime  @updatedAt
 
   @@unique([network, last4])
+}
+
+/// Accès invité à UNE intervention (ex. le locataire d'un appartement, ajouté par le gestionnaire du syndic) :
+/// il voit ce dossier — suivi, photos, rapports, messages — sans montants ; compte portail `portalRole = 'invite'`.
+model PortalWorksiteGuest {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("PortalWorksiteGuestUser", fields: [userId], references: [id], onDelete: Cascade)
+  worksiteId  String
+  worksite    Worksite @relation(fields: [worksiteId], references: [id], onDelete: Cascade)
+  grantedById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, worksiteId])
+  @@index([worksiteId])
 }
 
 /// Immeubles attribués à un gestionnaire d'un syndic / promoteur (compte portail `portalRole = 'gestionnaire'`).

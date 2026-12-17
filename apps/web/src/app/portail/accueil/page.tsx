@@ -161,7 +161,7 @@ export default function PortalDashboard() {
           )}
 
           {/* Résident : ses signalements et leur avancement */}
-          {resident && (
+          {resident && !me.guestOnly && ( /* un invité (ex. locataire ajouté par le syndic) suit son dossier, sans signalements */
             <div className="p-panel p-rise">
               <div className="p-panel-h"><h2>Mes signalements</h2><Link href="/portail/demande" className="p-btn-primary p-btn-gold" style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem' }}><Plus size={15} /> Signaler un problème</Link></div>
               {!residentReqs ? <SkeletonRows rows={2} height={70} /> : residentReqs.items.length === 0 ? <p className="p-note">Aucun signalement pour l’instant. Un problème chez vous ou dans l’immeuble ? Signalez-le en quelques questions, avec une photo.</p> : (

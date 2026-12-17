@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { portalApi, portalDownload, usePortalGuard } from '@/lib/portal';
 import { PortalShell } from '../../PortalShell';
 import { ErrorState, SkeletonRows } from '@/components/States';
-import { CheckCircle2, Circle, Download, MessageSquare } from 'lucide-react';
+import { CheckCircle2, Circle, Download, MessageSquare, UserPlus, X } from 'lucide-react';
 import { SavCard } from '../../sav-parts';
 import { Gallery, invoicePayable, invoiceStatus, PayModal, Phases, Tracker, visitLabel, type GalleryItem, type Phase } from '../../parts';
 
@@ -311,11 +311,74 @@ function PortalWorksiteInner({ params }: { params: Promise<{ id: string }> }) {
               </div>
             )}
 
+            {me?.canInvite && <GuestsPanel worksiteId={w.id} />}
+
           </div>
         </div>
       </div>
       {pay && <PayModal id={pay} onClose={() => { setPay(null); load(); }} />}
       {gal && <Gallery items={gal.items} index={gal.index} onClose={() => setGal(null)} onDownload={(mid) => download([mid])} />}
     </PortalShell>
+  );
+}
+
+interface Guest { id: string; email: string; name: string; active: boolean; lastLoginAt: string | null; since: string; grantedBy: string | null; guestOnly: boolean }
+
+/** Ouvrir ce dossier à quelqu'un d'autre (le locataire, l'occupant…) : il voit le suivi et les photos, pas les montants. */
+function GuestsPanel({ worksiteId }: { worksiteId: string }) {
+  const [guests, setGuests] = useState<Guest[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => { portalApi<{ guests: Guest[] }>(`/interventions/${worksiteId}/guests`).then((r) => setGuests(r.guests)).catch(() => setGuests([])); }, [worksiteId]);
+  async function add() {
+    setBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await portalApi<{ guests: Guest[] }>(`/interventions/${worksiteId}/guests`, { method: 'POST', body: { email: email.trim(), name: name.trim() || undefined } });
+      setGuests(r.guests); setMsg(`Accès ouvert : ${email.trim()} reçoit un e-mail pour se connecter.`); setEmail(''); setName(''); setAdding(false);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Ajout impossible.'); } finally { setBusy(false); }
+  }
+  async function remove(g: Guest) {
+    if (!window.confirm(`Retirer l’accès de ${g.name || g.email} à cette intervention ?`)) return;
+    try { const r = await portalApi<{ guests: Guest[] }>(`/interventions/${worksiteId}/guests/${g.id}`, { method: 'DELETE' }); setGuests(r.guests); setMsg(''); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Retrait impossible.'); }
+  }
+  return (
+    <div className="p-panel">
+      <div className="p-panel-h"><h2>Accès au dossier</h2></div>
+      <p className="p-note" style={{ marginTop: 0 }}>Ouvrez ce suivi à une autre personne, par exemple le locataire : elle verra l’avancement, les photos et les rapports de <b>cette intervention uniquement</b>, sans devis, factures ni montants.</p>
+      {guests === null ? <p className="p-note">Chargement…</p> : guests.length === 0 ? null : (
+        <ul className="p-guest-list">
+          {guests.map((g) => (
+            <li key={g.id}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', overflowWrap: 'anywhere' }}>{g.name || g.email}</div>
+                <div className="p-note">{g.name ? `${g.email} · ` : ''}{g.lastLoginAt ? `dernière visite le ${new Date(g.lastLoginAt).toLocaleDateString(dateLocale())}` : 'pas encore connecté'}{g.grantedBy ? ` · ajouté par ${g.grantedBy}` : ''}</div>
+              </div>
+              <button type="button" className="p-btn-line" style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }} aria-label={`Retirer l’accès de ${g.name || g.email}`} onClick={() => remove(g)}><X size={13} /> Retirer</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding ? (
+        <div className="p-guest-form">
+          <label className="p-note" htmlFor="guest-email">Adresse e-mail</label>
+          <input id="guest-email" className="p-input" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="locataire@exemple.be" />
+          <label className="p-note" htmlFor="guest-name">Nom (facultatif)</label>
+          <input id="guest-name" className="p-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. M. Dupont, locataire 2e étage" />
+          <div className="row" style={{ gap: '0.4rem', marginTop: '0.3rem', flexWrap: 'wrap' }}>
+            <button type="button" className="p-btn-primary" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())} onClick={add}>{busy ? 'Envoi…' : 'Donner l’accès et prévenir par e-mail'}</button>
+            <button type="button" className="p-btn-line" disabled={busy} onClick={() => { setAdding(false); setErr(''); }}>Annuler</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="p-btn-line" onClick={() => { setAdding(true); setMsg(''); }}><UserPlus size={14} aria-hidden /> Donner l’accès à quelqu’un</button>
+      )}
+      {msg && <p className="p-note" role="status" style={{ color: 'var(--p-green, #174c39)' }}>{msg}</p>}
+      {err && <p className="p-note" role="alert" style={{ color: '#b91c1c' }}>{err}</p>}
+    </div>
   );
 }

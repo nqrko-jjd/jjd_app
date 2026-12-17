@@ -36,8 +36,8 @@ export function PortalShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const initials = (me?.label ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
   const portfolio = me?.scope === 'syndic' || me?.scope === 'promoter';
-  const profileLabel = me?.access === 'limited' ? 'Résident' : me?.scope === 'syndic' ? 'Syndic' : me?.scope === 'promoter' ? 'Promoteur' : 'Particulier';
-  const nav = NAV.filter((n) => (!n.full || me?.access !== 'limited') && (!n.portfolio || portfolio) && (!n.gerant || me?.teamRole === 'gerant')).map(n => ({...n,label: n.portfolio && me?.scope === 'promoter' && n.href.endsWith('immeubles') ? 'Mes projets' : n.label}));
+  const profileLabel = me?.guestOnly ? 'Invité' : me?.access === 'limited' ? 'Résident' : me?.scope === 'syndic' ? 'Syndic' : me?.scope === 'promoter' ? 'Promoteur' : 'Particulier';
+  const nav = NAV.filter((n) => (!n.full || me?.access !== 'limited') && (!n.portfolio || portfolio) && (!n.gerant || me?.teamRole === 'gerant') && (!me?.guestOnly || ['/portail/accueil', '/portail/messages', '/portail/interventions', '/portail/mot-de-passe'].includes(n.href))).map(n => ({...n,label: n.portfolio && me?.scope === 'promoter' && n.href.endsWith('immeubles') ? 'Mes projets' : n.label}));
   const primary = nav.filter(n => ['/portail/accueil', '/portail/immeubles', '/portail/interventions', '/portail/messages'].includes(n.href));
   const [unreadThreads, setUnreadThreads] = useState<UnreadThread[]>([]);
   const unread = unreadThreads.reduce((s, t) => s + t.unread, 0);
@@ -103,13 +103,13 @@ export function PortalShell({
               {subtitle && <p>{subtitle}</p>}
               {me?.access === 'limited' && (
                 <p style={{ fontSize: '0.78rem', color: 'var(--p-gold)', fontWeight: 700 }}>
-                  Accès résident{me.scopeLabel ? ` · ${me.scopeLabel}` : ''} — suivi, photos et messages
+                  {me.guestOnly ? 'Accès invité' : `Accès résident${me.scopeLabel ? ` · ${me.scopeLabel}` : ''}`} — suivi, photos et messages
                 </p>
               )}
             </div>
           ) : me?.access === 'limited' ? (
             <p style={{ fontSize: '0.78rem', color: 'var(--p-gold)', fontWeight: 700 }}>
-              Accès résident{me.scopeLabel ? ` · ${me.scopeLabel}` : ''} — suivi, photos et messages
+              {me.guestOnly ? 'Accès invité' : `Accès résident${me.scopeLabel ? ` · ${me.scopeLabel}` : ''}`} — suivi, photos et messages
             </p>
           ) : <span />}
           <div className="actions">

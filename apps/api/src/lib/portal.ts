@@ -19,6 +19,10 @@ export interface PortalUser {
   buildingIds: string[] | null;
   canValidate: boolean;
   canRequest: boolean;
+  /** interventions ouvertes à ce compte par un gestionnaire (accès invité) ; s'ajoutent à ce qu'il voit déjà. */
+  guestWorksiteIds: string[];
+  /** compte créé uniquement comme invité (ex. un locataire) : ne voit QUE ces interventions, sans montants. */
+  guestOnly: boolean;
   label: string;
   locale: string;
 }
@@ -61,7 +65,7 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
     // jeton du portail, ou jeton de connexion classique d'un compte CLIENT (appli mobile : un client connecté par
     // l'écran de l'équipe y bascule sur ses écrans client) — le rôle « client » est vérifié juste dessous
     const p = jwt.verify(h.slice(7), env.jwtSecret) as { sub: string; portal?: boolean };
-    const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true, portalBuildings: { select: { buildingId: true } } } });
+    const u = await prisma.user.findUnique({ where: { id: p.sub }, include: { contact: true, syndic: true, promoter: true, residentOf: true, portalBuildings: { select: { buildingId: true } }, portalWorksites: { select: { worksiteId: true } } } });
     if (u && u.active && u.role === 'client' && !demoPortalBlocked(u.email)) {
       // le rôle d'équipe n'a de sens que pour un compte syndic / promoteur
       const teamRole = (u.syndicId || u.promoterId) && (u.portalRole === 'gerant' || u.portalRole === 'gestionnaire') ? u.portalRole : null;
@@ -73,11 +77,13 @@ export async function attachPortalUser(req: Request, _res: Response, next: NextF
         promoterId: u.promoterId,
         buildingId: u.residentOfId,
         buildingName: u.residentOf?.name ?? null,
-        access: u.portalAccess === 'limited' ? 'limited' : 'full',
+        access: u.portalAccess === 'limited' || u.portalRole === 'invite' ? 'limited' : 'full',
         teamRole,
         buildingIds: teamRole === 'gestionnaire' ? u.portalBuildings.map((b) => b.buildingId) : null,
-        canValidate: u.portalCanValidate,
-        canRequest: u.portalCanRequest,
+        canValidate: u.portalRole === 'invite' ? false : u.portalCanValidate,
+        canRequest: u.portalRole === 'invite' ? false : u.portalCanRequest,
+        guestWorksiteIds: u.portalWorksites.map((g) => g.worksiteId),
+        guestOnly: u.portalRole === 'invite',
         label: u.portalName ?? u.syndic?.name ?? u.promoter?.name ?? u.contact?.name ?? u.residentOf?.name ?? u.email,
         locale: u.locale,
       };
@@ -97,6 +103,15 @@ const ACP_KINDS = ['acp', 'developer'];
 
 /** Clause Prisma : les chantiers visibles par ce client. */
 export function worksiteScope(u: PortalUser): object {
+  const base = baseWorksiteScope(u);
+  if (!u.guestWorksiteIds?.length) return base;
+  // toujours sous AND / OR : la clause est souvent étalée à côté d'un `id` (…worksiteScope(u)), qu'elle ne doit pas écraser
+  const guest = { id: { in: u.guestWorksiteIds } };
+  return u.guestOnly ? { AND: [guest] } : { OR: [base, guest] };
+}
+
+function baseWorksiteScope(u: PortalUser): object {
+  if (u.guestOnly) return { id: '__aucun__' };
   if (u.buildingId) return { acpId: u.buildingId };
   if (u.buildingIds) return { acpId: { in: u.buildingIds }, acp: u.syndicId ? { syndicId: u.syndicId } : { promoterId: u.promoterId } };
   if (u.syndicId) return { acp: { syndicId: u.syndicId } };
@@ -109,6 +124,8 @@ export function worksiteScope(u: PortalUser): object {
 
 /** Clause Prisma (contre `Contact`) : les immeubles/ACP/projets visibles par ce client. */
 export function buildingScope(u: PortalUser): object {
+  // un invité voit l'immeuble de ses interventions (nom, adresse), rien d'autre
+  if (u.guestOnly) return { acpWorksites: { some: { id: { in: u.guestWorksiteIds.length ? u.guestWorksiteIds : ['__aucun__'] } } } };
   if (u.buildingId) return { id: u.buildingId };
   if (u.buildingIds) return { id: { in: u.buildingIds }, kind: { in: ACP_KINDS }, ...(u.syndicId ? { syndicId: u.syndicId } : { promoterId: u.promoterId }) };
   if (u.syndicId) return { syndicId: u.syndicId, kind: { in: ACP_KINDS } };

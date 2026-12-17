@@ -790,3 +790,7 @@
 .p-req-next li.on::before { background: var(--p-green); border-color: var(--p-green); }
 .p-req-next b { font-size: 0.9rem; }
 .p-req-next span { font-size: 0.8rem; color: var(--p-ink-3); grid-column: 2; }
+.p-guest-list { list-style: none; margin: 0 0 0.7rem; padding: 0; display: flex; flex-direction: column; }
+.p-guest-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.55rem 0; border-top: 1px solid var(--p-line, #e3e8e4); }
+.p-guest-list li:first-child { border-top: 0; }
+.p-guest-form { display: flex; flex-direction: column; gap: 0.25rem; }

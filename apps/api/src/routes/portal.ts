@@ -291,7 +291,10 @@ portalRouter.get(
         teamRole: u.teamRole,
         canValidate: u.canValidate,
         canRequest: u.canRequest,
-        scopeLabel: u.buildingName ?? (u.syndicId || u.promoterId ? 'Portefeuille' : null),
+        guestOnly: u.guestOnly,
+        // peut ouvrir un dossier à quelqu'un d'autre (ex. le locataire)
+        canInvite: !u.guestOnly && u.access === 'full',
+        scopeLabel: u.guestOnly ? 'Accès invité' : u.buildingName ?? (u.syndicId || u.promoterId ? 'Portefeuille' : null),
         // syndic/promoteur : portefeuille d'immeubles/projets — building : résident d'un immeuble — client : particulier, projet(s) en direct
         scope: u.syndicId ? 'syndic' : u.promoterId ? 'promoter' : u.buildingId ? 'building' : 'client',
       },
@@ -1554,4 +1557,73 @@ portalRouter.delete('/team/:id', requirePortal, asyncHandler(async (req, res) =>
   await prisma.user.update({ where: { id: m.id }, data: { active: false } });
   await prisma.auditLog.create({ data: { action: 'portal_team_remove', entity: 'user', entityId: m.id, meta: { by: u.label } } });
   res.json({ ok: true });
+}));
+
+/* ------------------------------------------------------------------ accès invités à une intervention */
+// Le gestionnaire (ou le client) ouvre un dossier à quelqu'un d'autre — typiquement le locataire de l'appartement :
+// l'invité voit ce dossier (avancement, photos, rapports, messages), jamais les montants, devis ni factures.
+
+async function guestManageable(u: PortalUser, worksiteId: string) {
+  if (u.guestOnly) throw new HttpError(403, 'Un accès invité ne peut pas inviter d’autres personnes.');
+  if (!portalFull(u)) throw new HttpError(403, 'Votre accès ne permet pas de gérer les invités.');
+  const w = await prisma.worksite.findFirst({ where: { AND: [worksiteScope(u), { id: worksiteId }] }, select: { id: true, ref: true, title: true } });
+  if (!w) throw new HttpError(404, 'Intervention introuvable');
+  return w;
+}
+
+function shapeGuest(g: { createdAt: Date; grantedById: string | null; user: { id: string; email: string; portalName: string | null; active: boolean; lastLoginAt: Date | null; portalRole: string | null } }, names: Map<string, string>) {
+  return { id: g.user.id, email: g.user.email, name: g.user.portalName ?? '', active: g.user.active, lastLoginAt: g.user.lastLoginAt, since: g.createdAt, grantedBy: g.grantedById ? names.get(g.grantedById) ?? null : null, guestOnly: g.user.portalRole === 'invite' };
+}
+
+async function listGuests(worksiteId: string) {
+  const rows = await prisma.portalWorksiteGuest.findMany({ where: { worksiteId }, orderBy: { createdAt: 'asc' }, include: { user: { select: { id: true, email: true, portalName: true, active: true, lastLoginAt: true, portalRole: true } } } });
+  const by = [...new Set(rows.map((r) => r.grantedById).filter(Boolean) as string[])];
+  const users = by.length ? await prisma.user.findMany({ where: { id: { in: by } }, select: { id: true, portalName: true, email: true, contact: { select: { name: true } }, syndic: { select: { name: true } } } }) : [];
+  const names = new Map(users.map((x) => [x.id, x.portalName ?? x.contact?.name ?? x.email]));
+  return rows.map((r) => shapeGuest(r, names));
+}
+
+portalRouter.get('/interventions/:id/guests', requirePortal, asyncHandler(async (req, res) => {
+  const w = await guestManageable(req.portalUser!, req.params.id!);
+  res.json({ guests: await listGuests(w.id) });
+}));
+
+portalRouter.post('/interventions/:id/guests', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  const w = await guestManageable(u, req.params.id!);
+  const d = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().max(120).optional() }).parse(req.body);
+  const email = d.email.toLowerCase();
+  let guest = await prisma.user.findUnique({ where: { email } });
+  if (guest && guest.role !== 'client') throw new HttpError(409, 'Cette adresse appartient à un compte de l’équipe JJD.');
+  if (!guest) {
+    guest = await prisma.user.create({
+      data: {
+        email, passwordHash: await hashPassword(nanoid(24)), role: 'client',
+        portalRole: 'invite', portalName: d.name || null, portalAccess: 'limited',
+        portalCanValidate: false, portalCanRequest: false, invitedById: u.id,
+      },
+    });
+  } else if (!guest.active && guest.portalRole === 'invite') {
+    guest = await prisma.user.update({ where: { id: guest.id }, data: { active: true, ...(d.name ? { portalName: d.name } : {}) } });
+  }
+  await prisma.portalWorksiteGuest.upsert({ where: { userId_worksiteId: { userId: guest.id, worksiteId: w.id } }, create: { userId: guest.id, worksiteId: w.id, grantedById: u.id }, update: {} });
+  await prisma.auditLog.create({ data: { action: 'portal_guest_add', entity: 'worksite', entityId: w.id, meta: { by: u.label, email } } });
+  await sendMail(
+    email,
+    `Suivi de l’intervention ${w.ref} — JJD Consult`,
+    `Bonjour${d.name ? ` ${d.name}` : ''},\n\n${u.label} vous a donné accès au suivi de l’intervention « ${w.title} » (${w.ref}) sur l’espace client JJD Consult : avancement, photos et rapports.\n\nPour vous connecter, rendez-vous sur ${env.webUrl}/portail/connexion et saisissez votre adresse e-mail : un lien de connexion vous sera envoyé.\n\nJJD Consult`,
+  ).catch(() => undefined);
+  res.status(201).json({ guests: await listGuests(w.id) });
+}));
+
+/** Retire l'accès à cette intervention ; un compte invité qui n'a plus aucun dossier est désactivé. */
+portalRouter.delete('/interventions/:id/guests/:userId', requirePortal, asyncHandler(async (req, res) => {
+  const u = req.portalUser!;
+  const w = await guestManageable(u, req.params.id!);
+  const g = await prisma.portalWorksiteGuest.findUnique({ where: { userId_worksiteId: { userId: req.params.userId!, worksiteId: w.id } }, include: { user: { select: { id: true, portalRole: true } } } });
+  if (!g) throw new HttpError(404, 'Invité introuvable');
+  await prisma.portalWorksiteGuest.delete({ where: { id: g.id } });
+  if (g.user.portalRole === 'invite' && !(await prisma.portalWorksiteGuest.count({ where: { userId: g.user.id } }))) await prisma.user.update({ where: { id: g.user.id }, data: { active: false } });
+  await prisma.auditLog.create({ data: { action: 'portal_guest_remove', entity: 'worksite', entityId: w.id, meta: { by: u.label, userId: g.user.id } } });
+  res.json({ guests: await listGuests(w.id) });
 }));

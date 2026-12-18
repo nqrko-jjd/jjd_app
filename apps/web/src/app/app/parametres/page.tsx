@@ -132,7 +132,7 @@ function ImportExportTab() {
 }
 
 interface UserRow {
-  id: string; email: string; role: string; active: boolean; portalAccess: string; portalRole: string | null; isPortfolio: boolean;
+  id: string; email: string; role: string; active: boolean; portalAccess: string; portalRole: string | null; portalName: string | null; isPortfolio: boolean;
   lastLoginAt: string | null; label: string; link: string | null; personId: string | null;
   photoThumbUrl: string | null;
 }
@@ -167,6 +167,16 @@ function UsersTab() {
   async function setActive(id: string, active: boolean) {
     await api(`/api/users/${id}`, { method: 'PATCH', body: { active } });
     reload();
+  }
+  async function rename(id: string, current: string) {
+    const typed = prompt('Nom affiché pour ce compte (ex. le nom de la personne). Laisse vide pour revenir au nom de la société.', current);
+    if (typed === null) return;
+    try {
+      await api(`/api/users/${id}`, { method: 'PATCH', body: { portalName: typed.trim() } });
+      reload();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
   }
   async function changeLogin(id: string, current: string) {
     const typed = prompt('Nouvel identifiant de connexion (e-mail ou n° de GSM) :', current);
@@ -258,6 +268,7 @@ function UsersTab() {
                 </td>
                 <td className="muted" style={{ fontSize: '0.82rem' }}>{u.lastLoginAt ? formatDateBE(u.lastLoginAt) : 'Jamais'}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  {u.role === 'client' && <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => rename(u.id, u.portalName ?? '')}>Renommer</button>}
                   <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => changeLogin(u.id, loginLabel(u.email))}>Changer l'e-mail</button>
                   <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => resetPassword(u.id)}>Réinitialiser mdp</button>
                   <button className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={() => removeUser(u.id)}>{tr("Supprimer")}</button>

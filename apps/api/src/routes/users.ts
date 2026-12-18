@@ -10,12 +10,15 @@ export const usersRouter = Router();
 
 function label(u: {
   email: string;
+  portalName?: string | null;
   person: { firstName: string; lastName: string | null; displayName: string | null } | null;
   contact: { name: string } | null;
   syndic: { name: string } | null;
   residentOf: { name: string } | null;
 }) {
   if (u.person) return u.person.displayName || `${u.person.firstName} ${u.person.lastName ?? ''}`.trim();
+  // compte portail renommé (ex. « François Sanchez » plutôt que « Baltimo (syndic) ») : nom + société
+  if (u.portalName) return u.syndic ? `${u.portalName} (${u.syndic.name})` : u.portalName;
   if (u.contact) return u.contact.name;
   if (u.syndic) return `${u.syndic.name} (syndic)`;
   if (u.residentOf) return `${u.residentOf.name} (résident)`;
@@ -45,6 +48,7 @@ usersRouter.get(
         active: u.active,
         portalAccess: u.portalAccess,
         portalRole: u.portalRole,
+        portalName: u.portalName,
         isPortfolio: !!(u.syndicId || u.promoterId),
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
@@ -89,7 +93,7 @@ usersRouter.patch(
   '/:id',
   requireAuth('admin'),
   asyncHandler(async (req, res) => {
-    const { role, active, portalAccess, personId, portalRole, email: rawEmail } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null; portalRole?: string | null; email?: string };
+    const { role, active, portalAccess, personId, portalRole, email: rawEmail, portalName } = req.body as { role?: string; active?: boolean; portalAccess?: string; personId?: string | null; portalRole?: string | null; email?: string; portalName?: string | null };
     if (req.params.id === req.user!.id && (active === false || (role && role !== 'admin'))) {
       throw new HttpError(409, 'Impossible de te désactiver ou de changer ton propre rôle depuis cet écran.');
     }
@@ -99,6 +103,8 @@ usersRouter.patch(
       data.role = role;
     }
     if (active !== undefined) data.active = !!active;
+    // nom affiché du compte (dans la liste des comptes, le journal et le portail)
+    if (portalName !== undefined) data.portalName = String(portalName ?? '').trim().slice(0, 80) || null;
     // changer l'identifiant (e-mail ou GSM) — ex. remplacer une adresse de démo par la vraie adresse du client
     if (rawEmail !== undefined) {
       const { email, phone } = parseNewLogin(rawEmail);
@@ -130,7 +136,7 @@ usersRouter.patch(
       data.personId = personId || null;
     }
     const user = await prisma.user.update({ where: { id: req.params.id }, data });
-    res.json({ user: { id: user.id, email: user.email, login: loginLabel(user.email), role: user.role, active: user.active, portalAccess: user.portalAccess, portalRole: user.portalRole } });
+    res.json({ user: { id: user.id, email: user.email, portalName: user.portalName, login: loginLabel(user.email), role: user.role, active: user.active, portalAccess: user.portalAccess, portalRole: user.portalRole } });
   }),
 );
 

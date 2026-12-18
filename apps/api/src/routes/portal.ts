@@ -150,6 +150,12 @@ portalRouter.post(
   }),
 );
 
+/** Connexion réussie au portail : date de dernière connexion + une ligne dans le Journal d'activité (qui, quand, comment). */
+async function markPortalLogin(userId: string, method: 'lien' | 'code' | 'mot de passe') {
+  await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+  await prisma.auditLog.create({ data: { actorId: userId, action: 'portal.login', entity: 'portail', entityId: userId, meta: { method } } }).catch(() => undefined);
+}
+
 portalRouter.post(
   '/verify',
   asyncHandler(async (req, res) => {
@@ -159,7 +165,7 @@ portalRouter.post(
     const user = await findClient(row.email);
     if (!user) throw new HttpError(400, 'Compte introuvable');
     await prisma.loginToken.update({ where: { token }, data: { usedAt: new Date() } });
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await markPortalLogin(user.id, 'lien');
     res.json({ token: signPortalToken(user.id) });
   }),
 );
@@ -221,7 +227,7 @@ portalRouter.post(
     const claimed = await prisma.loginToken.updateMany({ where: { token, usedAt: null }, data: { usedAt: new Date() } });
     if (claimed.count !== 1) throw invalid();
     clearLoginFailures(`portalcode:${email}`);
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await markPortalLogin(user.id, 'code');
     res.json({ token: signPortalToken(user.id) });
   }),
 );
@@ -246,7 +252,7 @@ portalRouter.post(
       throw new HttpError(401, 'Identifiant ou mot de passe incorrect');
     }
     clearLoginFailures(`portalpwd:${email}`);
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await markPortalLogin(user.id, 'mot de passe');
     res.json({ token: signPortalToken(user.id), hasPassword: true });
   }),
 );

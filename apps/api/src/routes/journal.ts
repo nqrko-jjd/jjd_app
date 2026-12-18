@@ -17,16 +17,16 @@ journalRouter.get(
     const entity = typeof req.query.entity === 'string' && req.query.entity ? req.query.entity : undefined;
     const where = { at: { gte: new Date(Date.now() - days * 86_400_000) }, ...(actorId ? { actorId } : {}), ...(entity ? { entity } : {}) };
     const [rows, actors, entities] = await Promise.all([
-      prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, take: 1000, include: { actor: { select: { id: true, email: true, role: true, personId: true } } } }),
-      prisma.auditLog.findMany({ where: { at: where.at, actorId: { not: null } }, distinct: ['actorId'], select: { actor: { select: { id: true, email: true, personId: true } } } }),
+      prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, take: 1000, include: { actor: { select: { id: true, email: true, role: true, personId: true, portalName: true } } } }),
+      prisma.auditLog.findMany({ where: { at: where.at, actorId: { not: null } }, distinct: ['actorId'], select: { actor: { select: { id: true, email: true, personId: true, portalName: true } } } }),
       prisma.auditLog.findMany({ where: { at: where.at }, distinct: ['entity'], select: { entity: true }, take: 100 }),
     ]);
     const personIds = [...new Set([...rows.map((r) => r.actor?.personId), ...actors.map((a) => a.actor?.personId)].filter((x): x is string => !!x))];
     const people = await prisma.person.findMany({ where: { id: { in: personIds } }, select: { id: true, firstName: true, displayName: true } });
-    const nameOf = (a: { email: string; personId: string | null } | null) => {
+    const nameOf = (a: { email: string; personId: string | null; portalName?: string | null } | null) => {
       if (!a) return 'Système';
       const p = people.find((x) => x.id === a.personId);
-      return p ? p.displayName || p.firstName : a.email;
+      return p ? p.displayName || p.firstName : a.portalName || a.email;
     };
     res.json({
       items: rows.map((r) => ({ id: r.id, at: r.at, who: nameOf(r.actor), whoId: r.actor?.id ?? null, role: r.actor?.role ?? null, action: r.action, entity: r.entity, entityId: r.entityId, meta: r.meta })),

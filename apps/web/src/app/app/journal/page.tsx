@@ -12,13 +12,14 @@ const ENTITY: Record<string, string> = {
   worksites: 'Chantier', contacts: 'Contact', buildings: 'Immeuble', people: 'Personne', crm: 'Pipeline', documents: 'Devis / facture', progress: 'État d’avancement', reminders: 'Relance',
   vehicles: 'Flotte', equipment: 'Matériel', consumables: 'Consommables', planning: 'Planning', teams: 'Équipe', absences: 'Absence', timesheet: 'Pointage', statements: 'Décompte',
   finance: 'Finances', stock: 'Stock', 'stock-orders': 'Commande fournisseur', purchasing: 'Achats', 'purchase-lists': 'Liste d’achat', settings: 'Paramètres', users: 'Comptes',
-  messagerie: 'Messagerie', reports: 'Rapport', tasks: 'Tâche', phases: 'Phase', materiel: 'Matériel', pv: 'PV', cdc: 'Cahier des charges', 'quote-tools': 'Outils devis', 'price-items': 'Bibliothèque de prix', imports: 'Import', worksite: 'Chantier',
+  messagerie: 'Messagerie', reports: 'Rapport', tasks: 'Tâche', phases: 'Phase', materiel: 'Matériel', pv: 'PV', cdc: 'Cahier des charges', 'quote-tools': 'Outils devis', 'price-items': 'Bibliothèque de prix', imports: 'Import', worksite: 'Chantier', portail: 'Portail client', portal: 'Portail client',
 };
 const VERB: Record<string, string> = { POST: 'Ajout / action', PUT: 'Modification', PATCH: 'Modification', DELETE: 'Suppression' };
 const label = (r: Row) => ENTITY[r.entity] ?? r.entity;
 const isId = (s: string) => /^c[a-z0-9]{20,}$/.test(s) || /^\d+$/.test(s);
 /** « Ajout / action · Pointage · approve » : le dernier mot du chemin (sauf identifiant) dit l'action précise. */
 function what(r: Row) {
+  if (r.action === 'portal.login') return `Connexion au portail${(r.meta as { method?: string } | null)?.method ? ` (${(r.meta as { method?: string }).method})` : ''}`;
   if (r.action !== 'http') return `${r.action.replace(/[._]/g, ' ')} · ${label(r)}`;
   const segs = (r.meta?.path ?? '').split('/').filter(Boolean).slice(2).filter((s) => !isId(s));
   const verb = VERB[r.meta?.method ?? ''] ?? 'Action';

@@ -3330,3 +3330,10 @@ a.cdash-tile:hover { border-color: var(--primary); }
 .send-ok { display: flex; gap: 0.35rem; align-items: flex-start; color: var(--primary); font-size: 0.85rem; margin: 0.5rem 0 0; }
 .send-list { font-size: 0.85rem; }
 .send-list ul { margin: 0.4rem 0 0; padding-left: 1.1rem; max-height: 180px; overflow: auto; }
+
+/* campagne : ajout manuel d'un prospect */
+.campaign-add { margin: 0.8rem 0; max-width: 560px; }
+.campaign-add .input { width: 100%; }
+.campaign-add-hits { list-style: none; margin: 0.3rem 0 0; padding: 0; border: 1px solid var(--line, #e3e3e3); border-radius: 8px; overflow: hidden; }
+.campaign-add-hits li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; font-size: 0.88rem; }
+.campaign-add-hits li + li { border-top: 1px solid var(--line, #e3e3e3); }

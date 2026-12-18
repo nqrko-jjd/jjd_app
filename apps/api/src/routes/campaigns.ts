@@ -10,7 +10,7 @@ import { prisma } from '../db.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, OFFICE, SALES } from '../lib/auth.js';
 import { prospectWhere } from './prospects.js';
-import { resolveAudience, normEmail, type AudienceContact, type AudienceResult } from '../lib/campaign-audience.js';
+import { resolveAudience, applyRemoved, normEmail, type AudienceContact, type AudienceResult } from '../lib/campaign-audience.js';
 import { TEMPLATES, VARIABLES, renderEmail, checkCampaign, type CampaignContent, type Lang, type LangContent } from '../lib/campaign-render.js';
 import { blockSchema, designSchema, sanitizeBlocks, contentToBlocks, type Block } from '../lib/mail-blocks.js';
 import multer from 'multer';
@@ -33,6 +33,8 @@ const audienceSchema = z.object({
   filters: z.string().max(2000).optional(), // la query string de la liste Prospects
   segmentId: z.string().optional(),
   include: z.enum(['all', 'generic', 'people']).default('all'),
+  added: z.array(z.string()).max(1000).optional(), // sociétés ajoutées à la main (en plus de la source)
+  removed: z.array(z.string()).max(5000).optional(), // adresses retirées à la main (jamais envoyées)
 });
 type Audience = z.infer<typeof audienceSchema>;
 const langContent = z.object({
@@ -49,9 +51,11 @@ function withBlocks(content: CampaignContent): CampaignContent {
 
 /** Fiches de l'audience (ids cochés, filtres de la liste, ou segment sauvegardé). */
 async function loadAudience(a: Audience, userId: string): Promise<AudienceContact[]> {
-  if (a.mode === 'none') return [];
+  const added = a.added ?? [];
+  if (a.mode === 'none' && !added.length) return [];
   let where: Prisma.ContactWhereInput;
-  if (a.mode === 'ids') where = { id: { in: a.ids ?? [] } };
+  if (a.mode === 'none') where = { id: { in: added } };
+  else if (a.mode === 'ids') where = { id: { in: [...(a.ids ?? []), ...added] } };
   else {
     let qs = a.filters ?? '';
     if (a.mode === 'segment') {
@@ -62,6 +66,7 @@ async function loadAudience(a: Audience, userId: string): Promise<AudienceContac
     const q = Object.fromEntries(new URLSearchParams(qs)) as Record<string, string>;
     delete q.page; delete q.pageSize; delete q.sort;
     where = prospectWhere(q, userId);
+    if (added.length) where = { OR: [where, { id: { in: added } }] };
   }
   const rows = await prisma.contact.findMany({
     where, take: 5000, orderBy: { name: 'asc' },
@@ -78,11 +83,11 @@ async function simulate(a: Audience, userId: string): Promise<AudienceResult> {
   const contacts = await loadAudience(a, userId);
   const emails = contacts.flatMap((c) => [c.email, ...c.persons.map((p) => p.email)]).map(normEmail).filter(Boolean);
   const opt = await prisma.marketingOptOut.findMany({ where: { email: { in: [...new Set(emails)] } }, select: { email: true, reason: true } });
-  return resolveAudience(contacts, {
+  return applyRemoved(resolveAudience(contacts, {
     include: a.include,
     optedOut: new Set(opt.filter((o) => o.reason !== 'bounce').map((o) => o.email)),
     rejected: new Set(opt.filter((o) => o.reason === 'bounce').map((o) => o.email)),
-  });
+  }), a.removed ?? []);
 }
 
 /** Un commercial ne touche qu'à ses brouillons ; le bureau et la direction à tous. */
@@ -215,7 +220,7 @@ campaignsRouter.get('/images', requireAuth(...CAN), asyncHandler(async (_req, re
 campaignsRouter.get('/:id', requireAuth(...CAN), asyncHandler(async (req, res) => {
   const c = await getOwned(req.params.id!, req.user!);
   const sim = await simulate(c.audience as Audience, req.user!.id);
-  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: c.content as CampaignContent, eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' });
+  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: c.content as CampaignContent, eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' && !(c.audience as Audience).added?.length });
   res.json({ campaign: { ...c, content: withBlocks(c.content as CampaignContent) }, audience: sim, checks });
 }));
 
@@ -252,8 +257,17 @@ campaignsRouter.put('/:id', requireAuth(...CAN), asyncHandler(async (req, res) =
 
 campaignsRouter.post('/:id/duplicate', requireAuth(...CAN), asyncHandler(async (req, res) => {
   const c = await getOwned(req.params.id!, req.user!);
+  // on choisit ce qu'on reprend : le mail (objet, texte, mise en page) et/ou les destinataires
+  const o = z.object({ content: z.boolean().default(true), audience: z.boolean().default(false) }).parse(req.body ?? {});
+  const languages = c.languages as Lang[];
+  const content = o.content ? c.content : withBlocks(Object.fromEntries(languages.map((l) => [l, TEMPLATES.vierge!.content[l]])) as CampaignContent);
+  const audience = o.audience ? c.audience : { mode: 'none', include: (c.audience as Audience).include ?? 'all' };
   const copy = await prisma.marketingCampaign.create({
-    data: { name: `${c.name} (copie)`, audience: c.audience as Prisma.InputJsonValue, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages, content: c.content as Prisma.InputJsonValue, templateKey: c.templateKey, createdById: req.user!.id, updatedById: req.user!.id },
+    data: {
+      name: `${c.name} (copie)`, audience: audience as Prisma.InputJsonValue, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages,
+      content: content as Prisma.InputJsonValue, templateKey: o.content ? c.templateKey : 'vierge',
+      createdById: req.user!.role === 'sales' ? req.user!.id : c.createdById, updatedById: req.user!.id,
+    },
   });
   res.status(201).json({ campaign: { id: copy.id } });
 }));
@@ -396,7 +410,7 @@ campaignsRouter.post('/:id/send', requireAuth(...CAN), asyncHandler(async (req, 
   if (st.senders?.length && !st.senders.some((s) => s.email === c.senderEmail.toLowerCase() && s.active)) throw new HttpError(422, `L’adresse ${c.senderEmail} n’est pas validée chez Brevo (Expéditeurs). Validez-la ou choisissez une autre adresse.`);
   const sim = await simulate(c.audience as Audience, req.user!.id);
   const content = c.content as CampaignContent;
-  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: withBlocks(content), eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' });
+  const checks = checkCampaign({ name: c.name, senderName: c.senderName, senderEmail: c.senderEmail, replyTo: c.replyTo, languages: c.languages as Lang[], content: withBlocks(content), eligible: sim.counts.eligible, byLanguage: sim.counts.byLanguage, noAudience: (c.audience as Audience).mode === 'none' && !(c.audience as Audience).added?.length });
   const errs = checks.filter((x) => x.level === 'error');
   if (errs.length) throw new HttpError(422, `À corriger avant l’envoi : ${errs.map((x) => x.message).join(' ')}`);
   // passage atomique brouillon → envoi (un second clic ne relance rien)

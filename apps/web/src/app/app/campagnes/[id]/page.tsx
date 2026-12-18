@@ -15,7 +15,7 @@ interface LangContent { subject: string; preheader: string; heading: string; int
 interface Recipient { email: string; name: string | null; firstName: string | null; contactId: string; contactName: string; personId: string | null; kind: string; language: Lang; languageGuessed: boolean; reason: string; sources: { contactId: string; contactName: string }[] }
 interface Exclusion { contactId: string; contactName: string; name: string | null; email: string | null; code: string; reason: string }
 interface Audience { recipients: Recipient[]; excluded: Exclusion[]; ambiguities: { code: string; detail: string }[]; counts: { contacts: number; candidates: number; eligible: number; excluded: number; byLanguage: Record<string, number>; byReason: Record<string, number> } }
-interface Campaign { id: string; name: string; status: string; audience: { mode: string; ids?: string[]; filters?: string; segmentId?: string; include?: string }; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: Partial<Record<Lang, LangContent>>; version: number; updatedAt: string; createdById: string | null }
+interface Campaign { id: string; name: string; status: string; audience: { mode: string; ids?: string[]; filters?: string; segmentId?: string; include?: string; added?: string[]; removed?: string[] }; senderName: string; senderEmail: string; replyTo: string | null; languages: Lang[]; content: Partial<Record<Lang, LangContent>>; version: number; updatedAt: string; createdById: string | null }
 interface Check { level: 'error' | 'warning' | 'info'; field: string; message: string }
 interface Detail { campaign: Campaign; audience: Audience; checks: Check[] }
 interface Tpl { key: string; label: string; content: Record<Lang, LangContent> }
@@ -28,7 +28,7 @@ const STEPS = [
   { key: 'preview', label: 'Aperçu et contrôles', ic: Eye },
 ] as const;
 const LANG_LABEL: Record<Lang, string> = { fr: 'Français', nl: 'Néerlandais', en: 'Anglais' };
-const REASON_LABEL: Record<string, string> = { no_email: 'Sans adresse', invalid_email: 'Adresse invalide', opted_out: 'Désinscrites / opposées', rejected: 'Rejetées précédemment', do_not_contact: 'Ne plus contacter', not_eligible: 'Non éligibles (règle d’envoi)', duplicate: 'Doublons d’adresse' };
+const REASON_LABEL: Record<string, string> = { no_email: 'Sans adresse', invalid_email: 'Adresse invalide', opted_out: 'Désinscrites / opposées', rejected: 'Rejetées précédemment', do_not_contact: 'Ne plus contacter', not_eligible: 'Non éligibles (règle d’envoi)', duplicate: 'Doublons d’adresse', removed: 'Retirés à la main' };
 const SENDERS = ['commercial@jjd-consult.be', 'info@jjd-consult.be', 'david@jjd-consult.be'];
 
 export default function CampaignEditor() {
@@ -45,6 +45,7 @@ export default function CampaignEditor() {
   const [err, setErr] = useState('');
   const [lang, setLang] = useState<Lang>('fr');
   const [sending, setSending] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const { user } = useAuth();
   const isSales = user?.role === 'sales';
   const owners = useApi<{ items: { id: string; name: string }[] }>(isSales ? null : '/api/prospects/owners').data?.items ?? [];
@@ -86,10 +87,16 @@ export default function CampaignEditor() {
   if (error || !data || !draft) return <ErrorState message={error ?? 'Campagne introuvable'} onRetry={reload} />;
   const a = data.audience;
   const errors = data.checks.filter((c) => c.level === 'error');
-  if (draft.status !== 'draft') return <SentView id={id} name={draft.name} onDuplicate={async () => { const r = await api<{ campaign: { id: string } }>(`/api/campaigns/${id}/duplicate`, { method: 'POST', body: {} }); router.push(`/app/campagnes/${r.campaign.id}`); }} />;
+  const dupDialog = duplicating && <DuplicateDialog id={id} onClose={() => setDuplicating(false)} onDone={(newId) => router.push(`/app/campagnes/${newId}`)} />;
+  if (draft.status !== 'draft') return <>{dupDialog}<SentView id={id} name={draft.name} onDuplicate={() => setDuplicating(true)} /></>;
+  const aud = draft.audience;
+  const removed = aud.removed ?? [];
+  const added = aud.added ?? [];
+  const setAud = (patch: Partial<Campaign['audience']>) => save({ audience: { ...aud, ...patch } });
 
   return (
     <div className="campaign-editor">
+      {dupDialog}
       <Link href="/app/campagnes" className="back-link"><ArrowLeft size={15} aria-hidden /> Campagnes</Link>
       <header className="campaign-head">
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -102,7 +109,7 @@ export default function CampaignEditor() {
           </div>
         </div>
         <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
-          <button className="btn ghost" onClick={async () => { const r = await api<{ campaign: { id: string } }>(`/api/campaigns/${id}/duplicate`, { method: 'POST', body: {} }); router.push(`/app/campagnes/${r.campaign.id}`); }}><Copy size={14} aria-hidden /> Dupliquer</button>
+          <button className="btn ghost" onClick={() => setDuplicating(true)}><Copy size={14} aria-hidden /> Dupliquer</button>
           <button className="btn ghost" onClick={async () => { if (!confirm('Supprimer ce brouillon ?')) return; await api(`/api/campaigns/${id}`, { method: 'DELETE' }); router.push('/app/campagnes'); }}><Trash2 size={14} aria-hidden /> Supprimer</button>
           <button className={`btn${dirty ? ' primary' : ''}`} disabled={!dirty || saving} onClick={() => save()}>{saving ? 'Enregistrement…' : 'Enregistrer le brouillon'}</button>
           <button className={`btn${dirty ? '' : ' primary'}`} onClick={() => setSending(true)}><Send size={14} aria-hidden /> Envoyer…</button>
@@ -127,7 +134,8 @@ export default function CampaignEditor() {
       {step === 'audience' && (
         <section className="card campaign-panel">
           <AudiencePicker audience={draft.audience} busy={saving} onChange={(audience) => save({ audience })} />
-          {draft.audience.mode !== 'none' && <>
+          <AddProspect busy={saving} onAdd={(cid) => { if (!added.includes(cid) && !(aud.ids ?? []).includes(cid)) setAud({ added: [...added, cid] }); }} />
+          {(aud.mode !== 'none' || added.length > 0) && <>
           <div className="campaign-kpis">
             <div><b>{a.counts.eligible}</b><span>destinataire{a.counts.eligible > 1 ? 's' : ''} éligible{a.counts.eligible > 1 ? 's' : ''}</span></div>
             <div><b>{a.counts.contacts}</b><span>société{a.counts.contacts > 1 ? 's' : ''} dans la sélection</span></div>
@@ -149,7 +157,7 @@ export default function CampaignEditor() {
           )}
           <h3 className="prospect-subtitle">Destinataires ({a.recipients.length})</h3>
           <div className="tbl-wrap campaign-tbl-wrap"><table className="tbl">
-            <thead><tr><th>Adresse</th><th>Personne</th><th>Société</th><th>Langue</th><th>Type</th><th>Pourquoi inclus</th></tr></thead>
+            <thead><tr><th>Adresse</th><th>Personne</th><th>Société</th><th>Langue</th><th>Type</th><th>Pourquoi inclus</th><th></th></tr></thead>
             <tbody>{a.recipients.map((r) => (
               <tr key={r.email}>
                 <td>{r.email}</td><td>{r.name ?? <span className="muted">adresse générale</span>}</td>
@@ -157,6 +165,7 @@ export default function CampaignEditor() {
                 <td>{r.language.toUpperCase()}{r.languageGuessed && <span className="muted"> (par défaut)</span>}</td>
                 <td>{r.kind === 'generic' ? 'Générique' : r.kind === 'nominative' ? 'Nominative' : '—'}</td>
                 <td className="muted">{r.reason}</td>
+                <td style={{ textAlign: 'right' }}><button className="btn ghost" style={{ fontSize: '0.78rem' }} disabled={saving} onClick={() => setAud({ removed: [...removed, r.email] })}>Retirer</button></td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -165,7 +174,8 @@ export default function CampaignEditor() {
             {Object.entries(a.counts.byReason).map(([code, n]) => (
               <details key={code} className="campaign-excl">
                 <summary>{REASON_LABEL[code] ?? code} · {n}</summary>
-                <ul>{a.excluded.filter((e) => e.code === code).map((e, i) => <li key={i}><Link href={`/app/prospects/${e.contactId}`}>{e.contactName}</Link>{e.name ? ` · ${e.name}` : ''}{e.email ? ` · ${e.email}` : ''} — <span className="muted">{e.reason}</span></li>)}</ul>
+                <ul>{a.excluded.filter((e) => e.code === code).map((e, i) => <li key={i}><Link href={`/app/prospects/${e.contactId}`}>{e.contactName}</Link>{e.name ? ` · ${e.name}` : ''}{e.email ? ` · ${e.email}` : ''} — <span className="muted">{e.reason}</span>
+                  {code === 'removed' && e.email && <button className="btn ghost" style={{ fontSize: '0.78rem', marginLeft: '0.4rem' }} disabled={saving} onClick={() => setAud({ removed: removed.filter((x) => x !== e.email) })}>Remettre</button>}</li>)}</ul>
               </details>
             ))}
           </>}
@@ -231,19 +241,20 @@ function AudiencePicker({ audience, busy, onChange }: { audience: Campaign['audi
   const [reg, setReg] = useState(cur.get('region') ?? '');
   const [lng, setLng] = useState(cur.get('language') ?? '');
   const apply = () => {
-    if (mode === 'none') onChange({ mode: 'none', include: audience.include });
-    else if (mode === 'segment') onChange({ mode: 'segment', segmentId: seg, include: audience.include });
-    else onChange({ mode: 'filters', filters: new URLSearchParams(Object.entries({ category: cat, region: reg, language: lng }).filter(([, v]) => v)).toString(), include: audience.include });
+    const keep = { include: audience.include, added: audience.added, removed: audience.removed };
+    if (mode === 'none') onChange({ mode: 'none', ...keep });
+    else if (mode === 'segment') onChange({ mode: 'segment', segmentId: seg, ...keep });
+    else onChange({ mode: 'filters', filters: new URLSearchParams(Object.entries({ category: cat, region: reg, language: lng }).filter(([, v]) => v)).toString(), ...keep });
   };
   return (
     <fieldset className="campaign-audience-pick">
       <legend>Destinataires</legend>
-      {audience.mode === 'none' && <p className="muted" style={{ margin: 0 }}>Pas encore de destinataires : le mail peut être rédigé et prévisualisé (destinataire fictif). Choisissez l’audience quand vous êtes prêt.</p>}
+      {audience.mode === 'none' && !audience.added?.length && <p className="muted" style={{ margin: 0 }}>Pas encore de destinataires : le mail peut être rédigé et prévisualisé (destinataire fictif). Choisissez l’audience quand vous êtes prêt.</p>}
       {audience.mode === 'ids' && <p className="muted" style={{ margin: 0 }}>Actuellement : {audience.ids?.length ?? 0} société(s) cochée(s) dans la liste Prospects.</p>}
       <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="field"><span>Source</span>
           <select className="select" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-            <option value="none">Aucun pour l’instant</option>
+            <option value="none">{audience.added?.length ? 'Seulement les prospects ajoutés' : 'Aucun pour l’instant'}</option>
             <option value="filters">Prospects filtrés</option>
             <option value="segment" disabled={!segments.length}>Segment sauvegardé{segments.length ? '' : ' (aucun)'}</option>
           </select></label>
@@ -435,6 +446,75 @@ function SentView({ id, name, onDuplicate }: { id: string; name: string; onDupli
           ))}</tbody>
         </table></div>
       )}
+    </div>
+  );
+}
+
+/** Ajoute une société à la campagne (en plus de la source choisie) : recherche dans la liste Prospects. */
+function AddProspect({ busy, onAdd }: { busy: boolean; onAdd: (contactId: string) => void }) {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<{ id: string; name: string; email: string | null; city?: string | null }[]>([]);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2) { setHits([]); return; }
+    let alive = true;
+    const h = setTimeout(() => {
+      api<{ items: { id: string; name: string; email: string | null; city?: string | null }[] }>(`/api/prospects?q=${encodeURIComponent(t)}&pageSize=8`)
+        .then((r) => { if (alive) setHits(r.items); }).catch(() => { if (alive) setHits([]); });
+    }, 250);
+    return () => { alive = false; clearTimeout(h); };
+  }, [q]);
+  return (
+    <div className="campaign-add">
+      <label className="field" style={{ margin: 0 }}><span>Ajouter un prospect à cette campagne</span>
+        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail ou ville…" /></label>
+      {hits.length > 0 && (
+        <ul className="campaign-add-hits">{hits.map((h) => (
+          <li key={h.id}>
+            <span><b>{h.name}</b>{h.email ? <span className="muted"> · {h.email}</span> : ''}{h.city ? <span className="muted"> · {h.city}</span> : ''}</span>
+            <button className="btn ghost" style={{ fontSize: '0.78rem' }} disabled={busy} onClick={() => { onAdd(h.id); setQ(''); setHits([]); }}>Ajouter</button>
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  );
+}
+
+/** Dupliquer : on choisit ce qu'on reprend (le mail, les destinataires). Expéditeur et langues sont toujours repris. */
+function DuplicateDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: (newId: string) => void }) {
+  const [content, setContent] = useState(true);
+  const [audience, setAudience] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function go() {
+    setBusy(true); setErr('');
+    try {
+      const r = await api<{ campaign: { id: string } }>(`/api/campaigns/${id}/duplicate`, { method: 'POST', body: { content, audience } });
+      onDone(r.campaign.id);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Copie impossible.'); setBusy(false); }
+  }
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="dup-title" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head"><h2 id="dup-title">Dupliquer la campagne</h2><button type="button" className="btn ghost" aria-label="Fermer" onClick={onClose}>✕</button></div>
+        <div className="modal-body" style={{ display: 'block' }}>
+          <p className="muted" style={{ marginTop: 0 }}>Que voulez-vous reprendre dans la copie ?</p>
+          <label className="row" style={{ gap: '0.45rem', alignItems: 'flex-start', marginBottom: '0.6rem' }}>
+            <input type="checkbox" checked={content} onChange={(e) => setContent(e.target.checked)} />
+            <span><b>Le mail</b><br /><span className="muted" style={{ fontSize: '0.85rem' }}>Objet, texte, images et mise en page. Décoché : un mail vierge à rédiger.</span></span>
+          </label>
+          <label className="row" style={{ gap: '0.45rem', alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={audience} onChange={(e) => setAudience(e.target.checked)} />
+            <span><b>Les destinataires</b><br /><span className="muted" style={{ fontSize: '0.85rem' }}>La même liste de prospects (avec les ajouts et retraits). Décoché : aucun destinataire, à choisir ensuite.</span></span>
+          </label>
+          <p className="muted" style={{ fontSize: '0.82rem' }}>L’expéditeur et les langues sont toujours repris.</p>
+          {err && <p className="state error" role="alert">{err}</p>}
+          <div className="row" style={{ gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.8rem' }}>
+            <button className="btn ghost" onClick={onClose}>Annuler</button>
+            <button className="btn primary" disabled={busy} onClick={go}>{busy ? 'Copie…' : 'Créer la copie'}</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

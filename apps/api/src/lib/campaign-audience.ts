@@ -12,7 +12,7 @@ export interface AudienceContact {
   persons: { id: string; name: string; role: string | null; email: string | null }[];
 }
 export type ExclusionReason =
-  | 'no_email' | 'invalid_email' | 'opted_out' | 'rejected' | 'do_not_contact' | 'not_eligible' | 'duplicate';
+  | 'no_email' | 'invalid_email' | 'opted_out' | 'rejected' | 'do_not_contact' | 'not_eligible' | 'duplicate' | 'removed';
 export interface Recipient {
   email: string; name: string | null; firstName: string | null; lastName: string | null; role: string | null;
   contactId: string; contactName: string; personId: string | null; kind: 'generic' | 'nominative' | 'unknown';
@@ -102,4 +102,18 @@ export function resolveAudience(contacts: AudienceContact[], opts: AudienceOptio
   const byReason: Record<string, number> = {};
   for (const e of excluded) byReason[e.code] = (byReason[e.code] ?? 0) + 1;
   return { recipients, excluded, ambiguities, counts: { contacts: contacts.length, candidates, eligible: recipients.length, excluded: excluded.length, byLanguage, byReason } };
+}
+
+/** Adresses retirées à la main dans la campagne : elles passent dans les exclus (jamais envoyées), les comptes suivent. */
+export function applyRemoved(r: AudienceResult, removed: string[]): AudienceResult {
+  if (!removed.length) return r;
+  const out = new Set(removed.map((e) => e.trim().toLowerCase()));
+  const recipients = r.recipients.filter((x) => !out.has(x.email));
+  const gone = r.recipients.filter((x) => out.has(x.email));
+  const excluded = [...r.excluded, ...gone.map((x) => ({ contactId: x.contactId, contactName: x.contactName, personId: x.personId, name: x.name, email: x.email, code: 'removed' as const, reason: 'Retiré à la main de cette campagne' }))];
+  const byLanguage: Record<string, number> = {};
+  for (const x of recipients) byLanguage[x.language] = (byLanguage[x.language] ?? 0) + 1;
+  const byReason: Record<string, number> = {};
+  for (const e of excluded) byReason[e.code] = (byReason[e.code] ?? 0) + 1;
+  return { ...r, recipients, excluded, counts: { ...r.counts, eligible: recipients.length, excluded: excluded.length, byLanguage, byReason } };
 }

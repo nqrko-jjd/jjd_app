@@ -2896,25 +2896,33 @@ tr.clickable:hover td { background: var(--surface-2); }
 .crm-board .kanban-col.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }
 
 /* Météo du planning (pastille par jour) : grand picto au-dessus de la température */
-.wx-badge { display: inline-flex; flex-direction: column; align-items: center; gap: 0.15rem; font-size: 0.72rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: 12px; padding: 0.3rem 0.55rem; line-height: 1.25; text-align: center; }
-.wx-badge .wx-icon { font-size: 2.6rem; line-height: 1; }
-.wx-badge .wx-temp { font-size: 0.85rem; font-weight: 700; color: var(--ink); }
-.wx-badge .wx-rain { color: var(--ink-3); font-size: 0.72rem; }
-.wx-badge.warn { background: var(--warn-soft); color: var(--warn); }
-.wx-badge.warn .wx-temp, .wx-badge.warn .wx-rain { color: inherit; }
-.plan-grid thead th button .wx-badge { display: flex; width: fit-content; margin: 0.35rem 0 0.1rem -0.3rem; }
-.plan-grid thead th button .wx-badge span { display: block; margin: 0; }
-.plan-grid thead th button .wx-badge .wx-temp { font-size: 0.85rem; color: var(--ink); }
-.plan-grid thead th button .wx-badge.warn .wx-temp { color: inherit; }
-.plan-grid thead th button .wx-badge .wx-rain { font-size: 0.72rem; color: var(--ink-3); }
-.plan-grid thead th button .wx-badge.warn .wx-rain { color: inherit; }
-.agenda-day header .wx-badge { align-self: flex-start; margin: 0.2rem 0 0 -0.3rem; }
-.plan-month-daynum { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.3rem; }
-.plan-month-daynum .wx-badge { padding: 0.15rem 0.35rem; font-weight: 400; }
-.plan-month-daynum .wx-badge .wx-icon { font-size: 1.9rem; }
-.plan-list-date .wx-badge { align-self: center; }
-.plan-list-date .wx-badge .wx-icon { font-size: 2rem; }
-@media (max-width: 900px) { .agenda-day header .wx-badge { margin: 0 0 0 auto; } .plan-month-daynum .wx-badge .wx-icon { font-size: 1.4rem; } .plan-month-daynum .wx-badge .wx-temp { font-size: 0.7rem; } }
+/* météo du planning — pictos dessinés, texte en clair, alerte chantiers extérieurs */
+.wx-svg { flex: none; stroke-width: 1.7; }
+.wx-svg .wx-sun circle, .wx-svg .wx-sun line { stroke: #d79a2b; }
+.wx-svg .wx-sun circle { fill: #f6dc9b; }
+.wx-svg .wx-cloud, .wx-svg g.wx-cloud line { stroke: #7d8a96; }
+.wx-svg path.wx-cloud { fill: #eef1f4; }
+.wx-svg .wx-drop line { stroke: #3f7fbf; stroke-width: 1.9; }
+.wx-svg .wx-flake circle { fill: #7aa7d6; stroke: none; }
+.wx-svg .wx-bolt { fill: #e3b23c; stroke: #b9861b; stroke-width: 1; }
+[data-theme="dark"] .wx-svg path.wx-cloud { fill: #2b3138; }
+.wx-day { display: flex; flex-direction: column; gap: 2px; width: 100%; margin-top: 0.45rem; font-size: 0.76rem; line-height: 1.3; color: var(--ink-2); text-align: left; white-space: normal; }
+.wx-day .wx-main { display: flex; align-items: center; gap: 0.35rem; }
+.wx-day .wx-temp { font-size: 0.92rem; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.wx-day .wx-label { font-weight: 600; color: var(--ink); }
+.wx-day .wx-line { color: var(--ink-3); }
+.wx-day .wx-alert { display: flex; flex-direction: column; margin-top: 0.3rem; padding: 0.3rem 0.45rem; border-radius: 8px; background: #fbe4dc; color: #9c3a1e; font-weight: 700; font-size: 0.74rem; }
+.wx-day .wx-alert small { font-weight: 500; font-size: 0.72rem; }
+[data-theme="dark"] .wx-day .wx-alert { background: #3a1f17; color: #f0a58a; }
+.wx-mini { display: inline-flex; align-items: center; gap: 0.15rem; font-size: 0.74rem; font-weight: 600; color: var(--ink-2); margin-left: 0.3rem; vertical-align: middle; }
+.wx-mini.warn { color: #9c3a1e; }
+.wx-outdoor { display: block; margin-top: 0.2rem; padding: 0.15rem 0.4rem; border-radius: 6px; background: #fbe4dc; color: #9c3a1e; font-size: 0.72rem; font-weight: 700; line-height: 1.3; white-space: normal; }
+[data-theme="dark"] .wx-outdoor { background: #3a1f17; color: #f0a58a; }
+.agenda-event:has(.wx-outdoor), .plan-chip:has(.wx-outdoor) { border-color: #e0a08a; border-left-color: #c4512c; }
+.agenda-day:has(.wx-alert) > header { border-top: 3px solid #c4512c; border-radius: 4px 4px 0 0; }
+.plan-grid thead th button .wx-day { margin-left: 0; }
+.agenda-day header .wx-day { margin-top: 0.35rem; }
+@media (max-width: 900px) { .agenda-day header .wx-day { max-width: 220px; } }
 
 /* ---------------------------------------------------- CRM & Marketing : prospects */
 .prospect-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; margin-bottom: 1rem; }

@@ -121,7 +121,7 @@ planningRouter.get(
       where,
       orderBy: { startAt: 'asc' },
       include: {
-        worksite: { select: { id: true, ref: true, title: true, city: true, address: true, box: true, postalCode: true, acp: { select: { photoThumbUrl: true } } } },
+        worksite: { select: { id: true, ref: true, title: true, city: true, address: true, box: true, postalCode: true, outdoor: true, acp: { select: { photoThumbUrl: true } } } },
         team: { select: { id: true, name: true, color: true } },
         vehicles: {
           include: {
@@ -430,7 +430,7 @@ async function withIncludes(id: string) {
   return prisma.planningEvent.findUnique({
     where: { id },
     include: {
-      worksite: { select: { id: true, ref: true, title: true, city: true, address: true, box: true, postalCode: true } },
+      worksite: { select: { id: true, ref: true, title: true, city: true, address: true, box: true, postalCode: true, outdoor: true } },
       team: true,
       vehicles: { include: { vehicle: true, driver: { select: { id: true, displayName: true, firstName: true } } } },
       assignments: { include: { person: { select: { id: true, displayName: true, firstName: true, phone: true } } } },

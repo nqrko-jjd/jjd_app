@@ -15,7 +15,7 @@ import { PlanningEventDetail } from '@/components/PlanningEventDetail';
 import { PlanningAbsenceModal } from '@/components/PlanningAbsenceModal';
 import { WORKSITE_STATUS_OPEN, WORKSITE_STATUS_LABEL, ABSENCE_KIND_LABEL, absenceLabel, PERSON_ROLE_LABEL, WORKFORCE_CATEGORY_LABEL, workforceCategory, isFieldWorker } from '@jjd/shared';
 import { Search, Truck, Wrench } from 'lucide-react';
-import { WeatherProvider, DayWeatherBadge } from '@/lib/weather';
+import { WeatherProvider, DayWeatherBadge, OutdoorAlert } from '@/lib/weather';
 import type { PlanningEv, PlanAbsence, PlanVehicleRef } from '@/components/planningTypes';
 
 interface PersonRow { id: string; displayName: string | null; firstName: string; role: string; contractType?: string | null; specialties?: unknown; active: boolean; phone?: string | null }
@@ -382,6 +382,7 @@ export default function PlanningPage() {
         <span className="t">{hhmm(e.startAt)}–{hhmm(e.endAt)}{e.status === 'tentative' ? ' · ?' : ''}</span>
         <span className="r">{e.worksite.ref} · {e.worksite.city ?? e.worksite.title}</span>
         <span className="n">{e.assignments.length} pers.{e.vehicles[0] ? ` · ${vehicleName(e.vehicles[0].vehicle)}` : ''}</span>
+        <OutdoorAlert day={dayStr} outdoor={e.worksite.outdoor} />
       </button>
     ));
   }

@@ -3,7 +3,7 @@ import { tr, dateLocale } from '@/lib/ui-language';
 import { Truck, Users, Plus, AlertTriangle } from 'lucide-react';
 import type { PlanningEv, PlanAbsence } from './planningTypes';
 import { vehicleLabel } from '@/lib/vehicle';
-import { DayWeatherBadge } from '@/lib/weather';
+import { DayWeatherBadge, OutdoorAlert } from '@/lib/weather';
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const absKey = (iso: string) => { const d = new Date(iso); return dayKey(d); };
 export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) => k, onOpenAbsence, onOpen, onNew, onMove}: {
@@ -31,6 +31,7 @@ export function PlanningAgenda({days, events, absences = [], absenceLabel = (k) 
             <div className="agenda-event-time">{new Date(event.startAt).toLocaleTimeString(dateLocale(),{hour:'2-digit',minute:'2-digit'})} – {new Date(event.endAt).toLocaleTimeString(dateLocale(),{hour:'2-digit',minute:'2-digit'})}</div>
             <small>{event.kind==='meeting'?tr("Rendez-vous"):'Travaux'} · {event.worksite.ref}</small>
             <strong>{event.title || event.worksite.title}</strong><span>{event.worksite.city}</span>
+            <OutdoorAlert day={key} outdoor={event.worksite.outdoor}/>
             <div className="agenda-team"><Users size={14}/>{event.assignments.length} personne{event.assignments.length!==1?'s':''}</div>
             <span className="agenda-names">{event.assignments.map(a=>a.person.displayName||a.person.firstName).join(', ') || 'Équipe à affecter'}</span>
             {event.vehicles.map(v=><div key={v.vehicle.id} className="agenda-vehicle"><Truck size={14}/><span>{vehicleLabel(v.vehicle)} · {v.driver?.displayName||v.driver?.firstName||'Conducteur à définir'}</span></div>)}

@@ -122,6 +122,7 @@ export const worksiteInput = z.object({
   city: z.string().trim().nullish(),
   unitLabel: z.string().trim().nullish(),
   accessNotes: z.string().trim().nullish(),
+  outdoor: z.boolean().optional(), // travaux extérieurs (alerte météo dans le planning)
   siteBrief: z.string().trim().max(3000).nullish(),
   partType: z.enum(['commun', 'privatif']).nullish().or(z.literal('').transform(() => null)),
   startedOn: z.coerce.date().nullish(),

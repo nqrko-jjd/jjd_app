@@ -11,7 +11,7 @@ export interface PlanningEv {
   allDay: boolean;
   status: string;
   kind: string;
-  worksite: { id: string; ref: string; title: string; city: string | null; address?: string | null; box?: string | null; postalCode?: string | null };
+  worksite: { id: string; ref: string; title: string; city: string | null; address?: string | null; box?: string | null; postalCode?: string | null; outdoor?: boolean };
   team: { id: string; name: string; color: string | null } | null;
   vehicles: { vehicle: PlanVehicleRef; driver: PlanPerson | null }[];
   assignments: { person: PlanPerson }[];

@@ -78,25 +78,30 @@ export function useDayWarnings(day: string): string[] {
   return w ? weatherWarnings(w) : [];
 }
 
-function summary(w: DayWeather) {
+function detail(w: DayWeather, warn: string[]) {
   const { label } = weatherInfo(w.code);
-  const temp = w.tmin !== null && w.tmax !== null ? `${Math.round(w.tmin)}° / ${Math.round(w.tmax)}°` : w.tmax !== null ? `${Math.round(w.tmax)}°` : '';
-  const rain = (w.rain ?? 0) >= 0.5 ? `pluie ${Math.round(w.rain!)} mm${w.rainProb !== null ? ` · ${w.rainProb} %` : ''}` : 'sec';
-  const wind = (w.gust ?? 0) >= 40 ? `rafales ${Math.round(w.gust!)} km/h` : '';
-  return { label, temp, rain, wind };
+  return [
+    label,
+    w.tmin !== null && w.tmax !== null ? `${Math.round(w.tmin)}° à ${Math.round(w.tmax)}°` : '',
+    (w.rain ?? 0) >= 0.5 ? `pluie ${Math.round(w.rain!)} mm${w.rainProb !== null ? ` (${w.rainProb} %)` : ''}` : 'pas de pluie',
+    w.gust !== null ? `rafales ${Math.round(w.gust)} km/h` : '',
+    warn.length ? `chantiers extérieurs déconseillés : ${warn.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
 }
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
  * Météo d'un jour (AAAA-MM-JJ) ; rien si le jour est hors prévisions.
- * Par défaut tout est écrit en clair (ciel, températures, pluie, vent) et, si la météo gêne,
- * un bandeau « Éviter l'extérieur » avec la raison. `compact` (vue mois) : picto + max seulement.
+ * Deux lignes seulement : picto + températures, puis le temps en clair (avec la pluie s'il en tombe).
+ * Jour à risque pour l'extérieur : la 2e ligne devient une pastille rouge avec la raison.
+ * Le détail complet (probabilité, rafales…) reste au survol. `compact` (vue mois) : picto + max.
  */
 export function DayWeatherBadge({ day, compact = false }: { day: string; compact?: boolean }) {
   const w = useContext(Ctx).get(day);
   if (!w) return null;
   const warn = weatherWarnings(w);
-  const s = summary(w);
-  const full = [s.label, s.temp, s.rain, s.wind, warn.length ? `éviter l'extérieur : ${warn.join(', ')}` : ''].filter(Boolean).join(' · ');
+  const full = detail(w, warn);
   if (compact) {
     return (
       <span className={`wx-mini${warn.length ? ' warn' : ''}`} title={full} aria-label={full}>
@@ -105,13 +110,17 @@ export function DayWeatherBadge({ day, compact = false }: { day: string; compact
       </span>
     );
   }
+  const { label } = weatherInfo(w.code);
+  const rain = (w.rain ?? 0) >= 1 ? ` · ${Math.round(w.rain!)} mm` : '';
   return (
-    <span className={`wx-day${warn.length ? ' warn' : ''}`} aria-label={full}>
-      <span className="wx-main"><WeatherIcon code={w.code} /><span className="wx-temp">{s.temp}</span></span>
-      <span className="wx-label">{s.label}</span>
-      <span className="wx-line">{s.rain}</span>
-      {s.wind && <span className="wx-line">{s.wind}</span>}
-      {warn.length > 0 && <span className="wx-alert">Éviter l’extérieur<small>{warn.join(' · ')}</small></span>}
+    <span className={`wx-day${warn.length ? ' warn' : ''}`} title={full} aria-label={full}>
+      <span className="wx-main">
+        <WeatherIcon code={w.code} />
+        {w.tmin !== null && w.tmax !== null && <span className="wx-temp">{Math.round(w.tmin)}°<span className="wx-sep">/</span>{Math.round(w.tmax)}°</span>}
+      </span>
+      {warn.length
+        ? <span className="wx-alert">{cap(warn[0]!)}{warn.length > 1 ? ` +${warn.length - 1}` : ''}</span>
+        : <span className="wx-label">{label}{rain}</span>}
     </span>
   );
 }
@@ -120,5 +129,5 @@ export function DayWeatherBadge({ day, compact = false }: { day: string; compact
 export function OutdoorAlert({ day, outdoor }: { day: string; outdoor?: boolean }) {
   const warn = useDayWarnings(day);
   if (!outdoor || !warn.length) return null;
-  return <span className="wx-outdoor" title={`Chantier extérieur : ${warn.join(', ')}`}>Extérieur · {warn.join(', ')}</span>;
+  return <span className="wx-outdoor" title={`Chantier extérieur — ${warn.join(', ')}`}>Extérieur · {warn[0]}</span>;
 }

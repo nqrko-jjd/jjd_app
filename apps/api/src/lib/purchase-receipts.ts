@@ -105,12 +105,14 @@ export async function receivePurchase(input: {sourceRef:string;source:'email'|'p
       const date = new Date(d.date!);
       const fuel = await fuelDefaults(tx, d);
       const categoryCode = fuel?.categoryCode ?? (d.direction === 'delivery_slip' ? null : await supplierCategory(tx, d.contactId));
+      const sg = d.direction === 'credit_note' ? -1 : 1; // une note de crédit fournisseur est négative (elle réduit les achats)
+      const vf = vatFields(d.ht!, d.ttc!, d.vatRate);
       const row = await tx.ledgerEntry.create({data:{
-        ...vatFields(d.ht!, d.ttc!, d.vatRate), categoryCode,
+        ...vf, vatRecup: sg * Math.abs(vf.vatRecup), categoryCode,
         direction:d.direction,docType:docTypeOf(d.direction),
         docNumber:d.docNumber,supplierName:d.supplierName,supplierVat:d.supplierVat,contactId:d.contactId,
         date,dueDate:d.dueDate?new Date(d.dueDate):null,year:date.getFullYear(),month:String(date.getMonth()+1),quarter:'T'+Math.ceil((date.getMonth()+1)/3),
-        ht:Math.abs(d.ht!),ttc:Math.abs(d.ttc!),worksiteId:d.worksiteId??fuel?.worksiteId,worksiteRef:d.worksiteRef??(fuel?.worksiteId?fuel.worksiteRef:undefined),
+        ht:sg*Math.abs(d.ht!),ttc:sg*Math.abs(d.ttc!),worksiteId:d.worksiteId??fuel?.worksiteId,worksiteRef:d.worksiteRef??(fuel?.worksiteId?fuel.worksiteRef:undefined),
         pdfPath:input.pdfPath,source:input.source,paymentStatus:'Non payé',
       }});
       ledgerEntryId=row.id;
@@ -166,12 +168,14 @@ export async function createReviewedPurchase(id:string,input:PurchaseData,actorI
     const date=new Date(d.date!);
     const fuel=await fuelDefaults(tx,d);
     const categoryCode=fuel?.categoryCode??(d.direction==='delivery_slip'?null:await supplierCategory(tx,d.contactId));
+    const sg=d.direction==='credit_note'?-1:1;
+    const vf=vatFields(d.ht!,d.ttc!,d.vatRate);
     const row=await tx.ledgerEntry.create({data:{
-      ...vatFields(d.ht!,d.ttc!,d.vatRate),categoryCode,
+      ...vf,vatRecup:sg*Math.abs(vf.vatRecup),categoryCode,
       direction:d.direction,docType:docTypeOf(d.direction),
       docNumber:d.docNumber,supplierName:d.supplierName,supplierVat:d.supplierVat,contactId:d.contactId,
       date,dueDate:d.dueDate?new Date(d.dueDate):null,year:date.getFullYear(),month:String(date.getMonth()+1),quarter:'T'+Math.ceil((date.getMonth()+1)/3),
-      ht:Math.abs(d.ht!),ttc:Math.abs(d.ttc!),pdfPath:receipt.pdfPath,source:receipt.source,paymentStatus:'Non payé',createdById:actorId,
+      ht:sg*Math.abs(d.ht!),ttc:sg*Math.abs(d.ttc!),pdfPath:receipt.pdfPath,source:receipt.source,paymentStatus:'Non payé',createdById:actorId,
       // Garde le chantier lu sur le PDF : un bordereau sert justement à répartir la facture par chantier.
       worksiteId:payloadOf(receipt).worksiteId??fuel?.worksiteId??null,worksiteRef:payloadOf(receipt).worksiteRef??(fuel?.worksiteId?fuel.worksiteRef:null),
     }});
@@ -200,4 +204,14 @@ export async function fillImportedVatAndCategory(): Promise<{ vat: number; categ
     if (Object.keys(data).length) await prisma.ledgerEntry.update({ where: { id: r.id }, data });
   }
   return { vat, category };
+}
+
+/** Rattrapage unique : notes de crédit reçues par Peppol / mail enregistrées en positif (elles s'ajoutaient aux achats au lieu de les réduire). */
+export async function fixPositiveImportedCreditNotes(): Promise<number> {
+  const KEY = 'creditNoteSign1';
+  if (await prisma.setting.findUnique({ where: { key: KEY } })) return 0;
+  const rows = await prisma.ledgerEntry.findMany({ where: { direction: 'credit_note', source: { in: ['peppol', 'email'] }, ht: { gt: 0 } }, select: { id: true, ht: true, ttc: true, vatRecup: true } });
+  for (const r of rows) await prisma.ledgerEntry.update({ where: { id: r.id }, data: { ht: -Math.abs(r.ht), ttc: r.ttc == null ? null : -Math.abs(r.ttc), vatRecup: r.vatRecup == null ? null : -Math.abs(r.vatRecup) } });
+  await prisma.setting.upsert({ where: { key: KEY }, create: { key: KEY, value: rows.length }, update: {} });
+  return rows.length;
 }

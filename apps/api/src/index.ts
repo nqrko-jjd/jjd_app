@@ -25,7 +25,7 @@ import { syncPonto } from './lib/ponto-sync.js';
 import { sweepWorksiteStatuses } from './lib/worksite-status.js';
 import { refreshPendingPeppol } from './lib/peppol.js';
 import { migrateCompanyPersonsToContacts } from './lib/contact-members.js';
-import { fillImportedVatAndCategory } from './lib/purchase-receipts.js';
+import { fillImportedVatAndCategory, fixPositiveImportedCreditNotes } from './lib/purchase-receipts.js';
 
 function lanAddresses(): string[] {
   const out: string[] = [];
@@ -82,6 +82,7 @@ await ensureCrmStageTrigger();
 void rereadOldInvoiceLines().catch((e) => console.error('[backfill] relecture des lignes', e));
 void resumeCampaignSends().catch((e) => console.error('[campagne] reprise des envois', e));
 void defaultStockDisplayUnits().catch((e) => console.error('[backfill] unité d’affichage du stock', e));
+void fixPositiveImportedCreditNotes().then((n) => { if (n) console.log(`[backfill] ${n} note(s) de crédit importée(s) remise(s) en négatif`); }).catch((e) => console.error('[backfill] signe des notes de crédit', e));
 void linkUnlinkedSuppliers().then((n) => { if (n) console.log(`[backfill] ${n} dépense(s) reliée(s) à leur fiche fournisseur`); }).catch((e) => console.error('[backfill] fiches fournisseurs', e));
 {
   const n = await backfillBankMatches();

@@ -27,6 +27,7 @@ import { allocationSnapshot } from '../lib/bank-allocation.js';
 import { purchaseRemaining } from '../lib/payment-tolerance.js';
 import { extractDocumentInfo, suggestExpenseCategory } from '../lib/document-extract.js';
 import { fuelDefaults } from '../lib/fuel-suppliers.js';
+import { parseSearchAmount, amountClauses } from '../lib/amount-search.js';
 import { toCsv, readTableBuffer, pick } from '../lib/table-io.js';
 import { invoiceMailboxConfigured, syncInvoiceMailbox, reprocessEmailEntries, repairSuspiciousTotals, scanInvoiceMailboxHistory, PROCESSED_MAILBOX, startHistoryImport, historyJobStatus } from '../lib/invoice-mailbox.js';
 import { scanAllEntriesForRefs } from '../lib/purchase-ref-scan.js';
@@ -138,8 +139,10 @@ function buildWhere(q: Record<string, string>, payments?: Awaited<ReturnType<typ
     if (q.overdue === '1') and.push({ direction: 'purchase', dueDate: { not: null, lt: new Date() }, ...outstanding });
   }
   if (search) {
+    const amt = parseSearchAmount(search);
     and.push({
       OR: [
+        ...(amt ? amountClauses(amt.range) : []),
         { supplierName: { contains: search, ...insensitive } },
         { docNumber: { contains: search, ...insensitive } },
         { categoryRaw: { contains: search, ...insensitive } },
@@ -231,6 +234,30 @@ function expensePayment(e: { id: string; ttc: number | null; ht: number; payment
   const paid = remainingAmount === 0 && (paidAmount > 0 || manuallyPaid);
   return { paidAmount, remainingAmount, paid, paymentStatus: paid ? 'Payé' : paidAmount > 0 ? 'Partiel' : 'Non payé' };
 }
+
+/**
+ * Propositions quand on tape un montant dans la recherche : les achats dont le TTC est le plus proche (exact en tête).
+ * Lecture seule.
+ */
+expensesRouter.get(
+  '/amount-suggestions',
+  requireAuth(...FIELD_OFFICE),
+  asyncHandler(async (req, res) => {
+    const amt = parseSearchAmount(String(req.query.amount ?? ''));
+    if (!amt) return res.json({ items: [] });
+    const w = Math.max(2, amt.value * 0.05);
+    const rows = await prisma.ledgerEntry.findMany({
+      where: { direction: { in: ['purchase', 'credit_note'] }, ttc: { gte: amt.value - w, lte: amt.value + w } },
+      select: { id: true, date: true, docNumber: true, supplierName: true, ttc: true, worksiteRef: true, contact: { select: { name: true } } },
+      take: 300,
+    });
+    const items = rows
+      .map((r) => ({ id: r.id, date: r.date, docNumber: r.docNumber, supplier: r.supplierName ?? r.contact?.name ?? null, ttc: r.ttc ?? 0, worksiteRef: r.worksiteRef, diff: Math.abs(Math.abs(r.ttc ?? 0) - amt.value) }))
+      .sort((a, b) => a.diff - b.diff || (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0))
+      .slice(0, 8);
+    res.json({ items });
+  }),
+);
 
 expensesRouter.get(
   '/',

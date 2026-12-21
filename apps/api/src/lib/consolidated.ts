@@ -65,10 +65,31 @@ export function isVehicleFinancing(cat: string | null): boolean {
   return norm(cat) === 'crédit auto' || norm(cat) === 'credit auto';
 }
 
+/**
+ * TVA (versements à l'État et remboursements du SPF Finances) : le compte de résultat est HORS TVA — ces mouvements n'en
+ * font pas partie. Ils sont souvent remboursés (crédit de TVA) et ont parfois été saisis avec le mauvais signe ; on les
+ * sort du résultat et on les montre à part.
+ */
+export function isVat(cat: string | null): boolean {
+  return norm(cat) === 'tva';
+}
+
+/** Bordereau déjà relié à sa facture : la facture porte la dépense, le bordereau ne compte pas une seconde fois. */
+export function isLinkedSlip(e: { direction: string; linkedInvoiceId?: string | null }): boolean {
+  return e.direction === 'delivery_slip' && !!e.linkedInvoiceId;
+}
+
+/** Rémunération d'un associé (Tonton, Julien, David) : une avance sur sa part de bénéfice, montrée sur sa propre ligne. */
+export function isPartnerRemuneration(cat: string | null): boolean {
+  const c = norm(cat).replace('remuneration', 'rémunération');
+  return c === 'rémunération - tonton' || c === 'rémunération - julien' || c === 'rémunération - david';
+}
+
 /** Regroupe une catégorie de dépense dans une section du compte de résultat. */
 export function section(cat: string | null): string {
   const c = norm(cat);
   if (c.includes('m7')) return 'sous_traitance';
+  if (isPartnerRemuneration(cat)) return 'associes';
   if (c.startsWith('rémunération') || c.startsWith('remuneration')) return 'salaires';
   if (c.includes('sous-trait')) return 'sous_traitance';
   if (c.startsWith('matériel') || c.startsWith('materiel')) return 'materiel';
@@ -84,7 +105,8 @@ export const SECTION_LABEL: Record<string, string> = {
   materiel: 'Matériel',
   sous_traitance: 'Sous-traitance',
   chantier_divers: 'Location / décheterie',
-  salaires: 'Rémunérations',
+  salaires: 'Rémunérations ouvriers',
+  associes: 'Rémunérations associés',
   vehicules: 'Véhicules',
   charges_fixes: 'Charges fixes',
   fiscal: 'TVA / impôts',
@@ -110,7 +132,7 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
 
   const entries = await prisma.ledgerEntry.findMany({
     where,
-    select: { direction: true, ht: true, categoryRaw: true, worksite: { select: { entity: true } } },
+    select: { direction: true, ht: true, categoryRaw: true, linkedInvoiceId: true, worksite: { select: { entity: true } } },
   });
 
   const revenueByEntity: Record<string, number> = { jjd: 0, tonton: 0, m7: 0, autre: 0 };
@@ -120,8 +142,12 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
   // Une note de crédit d'achat n'est pas une dépense (c'est un fournisseur qui nous doit de
   // l'argent) — elle réduit le total des dépenses mais n'apparaît pas comme sa propre catégorie.
   let creditNoteAchatTotal = 0;
+  let vatNet = 0; // hors résultat : versé (+) / remboursé (−) tel que saisi
+  let linkedSlips = 0;
 
   for (const e of entries) {
+    if (isLinkedSlip(e)) { linkedSlips += e.ht; continue; }
+    if (isVat(e.categoryRaw)) { vatNet += e.ht; continue; }
     const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
     if (input.entity && ent !== input.entity && ent !== 'autre') continue;
 
@@ -150,7 +176,7 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
     where: {
       status: { in: ['approved', 'submitted'] },
       source: { not: 'demo' },
-      ...(input.year ? { date: { gte: new Date(Date.UTC(input.year, (input.month ?? 1) - 1, 1)) } } : {}),
+      ...(input.year ? { date: { gte: new Date(Date.UTC(input.year, (input.month ?? 1) - 1, 1)), lt: input.month ? new Date(Date.UTC(input.year, input.month, 1)) : new Date(Date.UTC(input.year + 1, 0, 1)) } } : {}),
     },
     _sum: { amount: true },
   });
@@ -182,6 +208,8 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
     },
     expenses: { total: expenseTotal, sections, creditNotesAchat: round2(creditNoteAchatTotal) },
     labour: round2(labour),
+    partnerRemuneration: round2(expenseSections.get('associes')?.total ?? 0),
+    excluded: { vat: round2(vatNet), linkedDeliverySlips: round2(linkedSlips) },
     timesheetLabour: round2(timeAgg._sum.amount ?? 0),
     result,
     margin,

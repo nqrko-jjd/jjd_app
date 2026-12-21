@@ -9,6 +9,7 @@ import { requireAuth, requirePartner, OFFICE } from '../lib/auth.js';
 import { consolidatedPnl, profitShare, forecastReceivable } from '../lib/consolidated.js';
 import { analytics } from '../lib/analytics.js';
 import { autoMatchAll, recomputeDocumentPayment, documentIdForLedger, suspiciousMatchTxIds } from '../lib/bank-match.js';
+import { cleanupBankMatches } from '../lib/bank-cleanup.js';
 import { parseBankCsv, decodeCsvBuffer, type ParsedBankRow } from '../lib/bank-csv.js';
 import { parseCardStatement, pdfToRawText, pdftotextAvailable } from '../lib/bank-pdf.js';
 import { parseScreenshots, screenshotImportAvailable } from '../lib/bank-screenshot.js';
@@ -626,6 +627,13 @@ async function refreshAllocationDocument(ledgerId: string | null, documentId: st
   const id = documentId ?? (ledgerId ? await documentIdForLedger(ledgerId) : null);
   if (id) await recomputeDocumentPayment(id);
 }
+/** Remise en ordre des rapprochements : reprise de l'Excel, liens douteux défaits, rapprochement auto (aperçu si apply=false). */
+financeRouter.post('/bank/cleanup', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
+  const apply = req.body?.apply === true;
+  const report = await cleanupBankMatches(apply);
+  if (apply) await prisma.auditLog.create({ data: { actorId: req.user!.id, action: 'bank_cleanup', entity: 'BankTransaction', meta: JSON.parse(JSON.stringify(report)) } });
+  res.json(report);
+}));
 financeRouter.post('/bank/:id/matches', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
   const saved = await saveAllocation(req.params.id!, req.body);
   await refreshAllocationDocument(saved.ledgerId, saved.documentId);

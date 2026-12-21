@@ -46,7 +46,7 @@ interface PontoStatus {
   accounts: { id: string; iban: string | null; label: string | null; rawLabel?: string | null; balance: number | null; balanceAt: string | null; lastSyncAt: string | null }[];
 }
 
-const CONF_LABEL: Record<string, string> = { strong: 'auto ✓✓', good: 'auto ✓', manual: 'manuel', rule: 'règle', fleet: 'flotte' };
+const CONF_LABEL: Record<string, string> = { excel: 'Excel', strong: 'auto ✓✓', good: 'auto ✓', manual: 'manuel', rule: 'règle', fleet: 'flotte' };
 
 function matchAmount(m: Match): number {
   if (m.amount != null) return m.amount; // part du virement affectée à cette facture (paiement groupé)
@@ -227,6 +227,26 @@ function BanqueInner() {
     } catch (e) { setFlash((e as Error).message); }
     finally { setBusy(null); }
   }
+  /** Remise en ordre : reprise des rapprochements de l'Excel, liens douteux défaits, puis rapprochement auto — aperçu d'abord. */
+  async function cleanup() {
+    type R = { excel: { invoicesWithBankText: number; found: number; alreadyOk: number; added: number; replacedMachineLinks: number; conflicts: number }; suspicious: { transactions: number; linksRemoved: number }; autoMatch: { strong: number; good: number } | null };
+    setBusy('cleanup'); setFlash(null);
+    try {
+      const p = await api<R>('/api/finance/bank/cleanup', { method: 'POST', body: { apply: false } });
+      const ok = window.confirm(
+        `Remise en ordre des rapprochements :\n\n` +
+        `• Excel : ${p.excel.found} factures retrouvées sur ${p.excel.invoicesWithBankText} (dont ${p.excel.alreadyOk} déjà bien liées)\n` +
+        `• ${p.excel.added} liens de l'Excel à remettre, ${p.excel.replacedMachineLinks} liens automatiques contraires retirés\n` +
+        `• ${p.excel.conflicts} conflit(s) avec un lien fait à la main : non touchés\n` +
+        `• ${p.suspicious.linksRemoved} liens douteux défaits (${p.suspicious.transactions} transactions)\n\n` +
+        `Puis le rapprochement automatique repasse sur ce qui est libre. Continuer ?`);
+      if (!ok) return;
+      const r = await api<R>('/api/finance/bank/cleanup', { method: 'POST', body: { apply: true } });
+      setFlash(`Fait : ${r.excel.added} liens repris de l'Excel, ${r.excel.replacedMachineLinks + r.suspicious.linksRemoved} liens faux retirés, ${(r.autoMatch?.strong ?? 0) + (r.autoMatch?.good ?? 0)} nouveaux rapprochements automatiques.`);
+      reload();
+    } catch (e) { setFlash((e as Error).message); }
+    finally { setBusy(null); }
+  }
   async function importFile(file: File) {
     setBusy('csv'); setFlash(null);
     const label = window.prompt('Libellé de ce relevé (ex. « Visa Belfius ») :', file.name.replace(/\.(csv|pdf)$/i, ''));
@@ -319,6 +339,9 @@ function BanqueInner() {
             <button className="btn" disabled={busy === 'match'} onClick={autoMatch}>
               {busy === 'match' ? 'Rapprochement…' : 'Rapprocher automatiquement'}
             </button>
+            {admin && <button className="btn" disabled={busy === 'cleanup'} onClick={cleanup} title="Reprend les rapprochements du fichier Excel et défait les liens douteux">
+              {busy === 'cleanup' ? 'Analyse…' : 'Remettre de l’ordre'}
+            </button>}
             <button className="btn" disabled={busy === 'csv'} onClick={() => fileRef.current?.click()}>
               {busy === 'csv' ? 'Import…' : 'Importer un relevé'}
             </button>
@@ -476,7 +499,7 @@ function BanqueInner() {
                         <div className="grid" style={{ gap: '0.25rem' }}>
                           {t.matches.map((m) => (
                             <div key={m.id} className="bank-match-card">
-                              <span className={`badge ${t.matchConfidence === 'strong' ? 'ok' : t.matchConfidence === 'good' ? 'warn' : 'plain'}`}>
+                              <span className={`badge ${t.matchConfidence === 'strong' || t.matchConfidence === 'excel' ? 'ok' : t.matchConfidence === 'good' ? 'warn' : 'plain'}`}>
                                 {CONF_LABEL[t.matchConfidence ?? ''] ?? 'lié'}
                               </span>
                               <div className="bank-match-document"><strong>{matchLabel(m)}</strong><div className="row">

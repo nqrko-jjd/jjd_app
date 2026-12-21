@@ -2,7 +2,7 @@ import { expenseBucket } from './analytics-breakdown.js';
 import { expandAllocations, allocationSelect } from './ledger-allocation.js';
 import { prisma } from '../db.js';
 import { round2 } from '@jjd/shared';
-import { section, SECTION_LABEL, entityOf, isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction, PAID_OR_PARTIAL, PAID_SHARE_SELECT } from './consolidated.js';
+import { section, SECTION_LABEL, entityOf, isVat, isLinkedSlip, isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction, PAID_OR_PARTIAL, PAID_SHARE_SELECT } from './consolidated.js';
 
 /**
  * Séries pour la page « Analyse » : mensuel (CA / dépenses / résultat / heures),
@@ -41,7 +41,7 @@ export async function analytics(input: AnalyticsInput = {}) {
   const [ledger, times, docs, worksites] = await Promise.all([
     prisma.ledgerEntry.findMany({
       where: { date: { gte: prevWin.from }, source: { not: 'demo' } },
-      select: { date: true, direction: true, ht: true, categoryRaw: true, paymentStatus: true, contactId: true, worksite: { select: { entity: true } }, document: { select: { status: true, paidAmount: true, totalTtc: true } } },
+      select: { date: true, direction: true, ht: true, categoryRaw: true, linkedInvoiceId: true, paymentStatus: true, contactId: true, worksite: { select: { entity: true } }, document: { select: { status: true, paidAmount: true, totalTtc: true } } },
     }),
     prisma.timeEntry.findMany({
       where: { date: { gte: prevWin.from }, status: { in: ['approved', 'submitted'] }, source: { not: 'demo' } },
@@ -66,6 +66,7 @@ export async function analytics(input: AnalyticsInput = {}) {
     const k = monthKey(e.date);
     const m = byMonth.get(k);
     if (!m) continue;
+    if (isLinkedSlip(e) || isVat(e.categoryRaw)) continue;
     const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
     if (!keep(ent)) continue;
     if (e.direction === 'sale') {
@@ -111,6 +112,7 @@ export async function analytics(input: AnalyticsInput = {}) {
       if (!e.date) continue;
       const k = monthKey(e.date);
       if (k < fromKey || k >= toExclusiveKey) continue;
+      if (isLinkedSlip(e) || isVat(e.categoryRaw)) continue;
       const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
       if (!keep(ent)) continue;
       if (e.direction === 'sale') { revenue += e.ht; collected += e.ht * paidFraction(e); }
@@ -144,7 +146,7 @@ export async function analytics(input: AnalyticsInput = {}) {
     if (!e.date || monthKey(e.date) < curFromKey || monthKey(e.date) >= afterKey) continue;
     if (e.direction === 'sale') continue;
     if (e.direction === 'credit_note' && norm(e.categoryRaw).includes('vente')) continue;
-    if (isVehicleFinancing(e.categoryRaw)) continue;
+    if (isVehicleFinancing(e.categoryRaw) || isLinkedSlip(e) || isVat(e.categoryRaw)) continue;
     const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
     if (!keep(ent)) continue;
     const sec = section(e.categoryRaw);

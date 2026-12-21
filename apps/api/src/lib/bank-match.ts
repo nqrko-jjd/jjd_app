@@ -210,7 +210,7 @@ export async function buildAliasCheck(): Promise<AliasCheck> {
   for (const t of txs) {
     const w = partyWords(t)[0];
     if (!w) continue;
-    const sure = t.matchConfidence === 'manual' || t.matchConfidence === 'strong';
+    const sure = t.matchConfidence === 'manual' || t.matchConfidence === 'strong' || t.matchConfidence === 'excel';
     const names: Set<string> = new Set(t.matches.flatMap((m) => [m.ledgerEntry?.supplierName, m.ledgerEntry?.contact?.name]).filter((n): n is string => !!n).map(norm));
     for (const n of names) {
       if (sure) { const set = confirmed.get(w) ?? new Set<string>(); set.add(n); confirmed.set(w, set); }

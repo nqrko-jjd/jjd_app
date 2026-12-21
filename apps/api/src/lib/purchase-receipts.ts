@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError } from './http.js';
 import { fuelDefaults } from './fuel-suppliers.js';
+import { resolveSupplier, supplierKey } from './supplier-resolve.js';
 
 export interface PurchaseData {
   direction: 'purchase' | 'credit_note' | 'delivery_slip';
@@ -51,10 +52,15 @@ export async function purchaseMatches(tx: Prisma.TransactionClient, d: PurchaseD
     contact:{select:{vat:true}},
   }});
   const vat = normVat(d.supplierVat);
+  const key = supplierKey(d.supplierName);
   const possible = rows.filter(e => norm(e.docNumber) === norm(d.docNumber) && (
     (vat && normVat(e.supplierVat || e.contact?.vat) === vat) ||
     (d.contactId && e.contactId === d.contactId) ||
     (norm(d.supplierName) && norm(e.supplierName) === norm(d.supplierName)) ||
+    // même fournisseur écrit autrement (« GT Light Concept » / « GT Light Concept BV »)
+    (key.length >= 3 && supplierKey(e.supplierName) === key) ||
+    // même n° et même montant TTC : la même facture reçue deux fois (mail + Peppol), quel que soit le nom
+    (d.ttc != null && e.ttc != null && Math.abs(Math.abs(e.ttc) - Math.abs(d.ttc)) <= 0.020001) ||
     (!e.supplierName && !e.contactId)
   ));
   const exact = possible.filter(e => {
@@ -81,7 +87,9 @@ export async function receivePurchase(input: {sourceRef:string;source:'email'|'p
   return serial(async tx => {
     const old = await tx.purchaseReceipt.findUnique({where:{sourceRef:input.sourceRef}});
     if (old) return old;
-    const d = input.data;
+    const d = { ...input.data };
+    // fournisseur relié à sa fiche (par n° de TVA ou nom), fiche créée si inconnu mais n° de TVA présent
+    if (!d.contactId) { const hit = await resolveSupplier(tx, { name: d.supplierName, vat: d.supplierVat }, { create: true }); if (hit) { d.contactId = hit.id; d.supplierName = hit.name; } }
     const matches = await purchaseMatches(tx,d);
     let ledgerEntryId: string | null = null;
     let reason = input.reason || (!complete(d) ? 'Données incomplètes : vérifier le document.' : null);
@@ -147,12 +155,14 @@ export async function ignorePurchaseReceipt(id:string,reason:string|null,actorId
   });
 }
 
-export async function createReviewedPurchase(id:string,d:PurchaseData,actorId:string) {
+export async function createReviewedPurchase(id:string,input:PurchaseData,actorId:string) {
+  let d=input;
   if(!complete(d)) throw new HttpError(422,'Complétez le fournisseur, le numéro, la date et les montants.');
   return serial(async tx=>{
     const receipt=await tx.purchaseReceipt.findUnique({where:{id}});
     if(!receipt) throw new HttpError(404,'Document introuvable.');
     if(receipt.status!=='review') throw new HttpError(409,'Document déjà traité.');
+    if(!d.contactId){ const hit=await resolveSupplier(tx,{name:d.supplierName,vat:d.supplierVat},{create:true}); if(hit){ d={...d,contactId:hit.id,supplierName:hit.name}; } }
     const date=new Date(d.date!);
     const fuel=await fuelDefaults(tx,d);
     const categoryCode=fuel?.categoryCode??(d.direction==='delivery_slip'?null:await supplierCategory(tx,d.contactId));

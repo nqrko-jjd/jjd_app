@@ -1,7 +1,7 @@
 import { invoiceWorksiteAllocation } from '../lib/invoice-allocation.js';
 import { matchCandidates, expensesWithoutPdf } from '../lib/expense-pdf-match.js';
 import { peppolReceptionStatus, setPeppolReception, syncPeppolInbox } from '../lib/peppol-inbox.js';
-import { linkPurchaseReceipt, createReviewedPurchase, ignorePurchaseReceipt } from '../lib/purchase-receipts.js';
+import { linkPurchaseReceipt, createReviewedPurchase, ignorePurchaseReceipt, purchaseMatches } from '../lib/purchase-receipts.js';
 /**
  * Dépenses / factures d'achat — CRUD autour de LedgerEntry (grand livre).
  * L'historique Excel (~5000 lignes) et les saisies manuelles cohabitent ;
@@ -34,6 +34,7 @@ import { scanAllEntriesForRefs } from '../lib/purchase-ref-scan.js';
 import { findPurchaseCandidates } from '../lib/purchase-candidates.js';
 import { normalizeParts, replaceAllocations, mainWorksite, type AllocPart } from '../lib/ledger-allocation.js';
 import { mergeEntries, invoiceBaseNumber } from '../lib/ledger-merge.js';
+import { resolveSupplier } from '../lib/supplier-resolve.js';
 import { scanLinesBatch, linesStats, articleSummary, articleOccurrences, getHidden, setHidden, type ArticleFilters } from '../lib/purchase-lines.js';
 import { getCompany } from '../lib/documents.js';
 
@@ -511,7 +512,7 @@ expensesRouter.get(
       prisma.contact.findMany({
         where: { OR: [{ type: 'supplier' }, { type: 'both' }] },
         orderBy: { name: 'asc' },
-        select: { id: true, name: true },
+        select: { id: true, name: true, vat: true },
       }),
       // chantiers clôturés/archivés inclus (en fin de liste) : on doit pouvoir y rattacher une dépense
       prisma.worksite.findMany({
@@ -1128,6 +1129,16 @@ expensesRouter.post(
     if (d.contactId) {
       const c = await prisma.contact.findUnique({ where: { id: d.contactId }, select: { name: true } });
       if (c) supplierName = c.name;
+    } else if (supplierName) {
+      // nom tapé ou lu sur le PDF : relié à la fiche existante quand elle est reconnue avec certitude
+      const hit = await resolveSupplier(prisma, { name: supplierName });
+      if (hit) { d.contactId = hit.id; supplierName = hit.name; }
+    }
+    // facture déjà enregistrée (même n° chez le même fournisseur, ou même n° et même montant) : refusée, sauf confirmation explicite
+    if (d.docNumber && d.direction !== 'delivery_slip' && req.body?.allowDuplicate !== true) {
+      const m = await purchaseMatches(prisma, { direction: d.direction as 'purchase' | 'credit_note', docNumber: d.docNumber, supplierName, contactId: d.contactId ?? null, date: null, ht: d.ht, ttc: d.ttc ?? null });
+      const same = m.possible.filter((x) => (d.contactId && x.contactId === d.contactId) || (d.ttc != null && x.ttc != null && Math.abs(Math.abs(x.ttc) - Math.abs(d.ttc)) <= 0.02));
+      if (same.length) throw new HttpError(409, `Cette facture existe déjà (n° ${d.docNumber}${same[0]!.supplierName ? ` chez ${same[0]!.supplierName}` : ''}, du ${same[0]!.date?.toISOString().slice(0, 10).split('-').reverse().join('/') ?? '?'}). Ouvrez-la plutôt que d'en créer une deuxième.`);
     }
     const e = await prisma.ledgerEntry.create({
       data: {

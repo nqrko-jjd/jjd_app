@@ -18,6 +18,7 @@ import { PaginationBar } from '@/components/PaginationBar';
 import { AmountSuggestions } from '@/components/AmountSuggestions';
 import { useFullRows } from '@/lib/full-rows';
 import { ComboBox } from '@/components/ComboBox';
+import { SupplierPicker, type SupplierOption } from '@/components/SupplierPicker';
 import { FileDrop } from '@/components/FileDrop';
 import { DocScanner, type ScannedDoc } from '@/components/DocScanner';
 
@@ -78,7 +79,7 @@ interface Expense {
 interface Meta {
   categories: { code: string; label: string; kind: string }[];
   rawCategories: string[];
-  suppliers: { id: string; name: string }[];
+  suppliers: { id: string; name: string; vat?: string | null }[];
   worksites: { id: string; name: string }[];
   vehicles: { id: string; name: string }[];
   years: number[];
@@ -671,12 +672,13 @@ function AchatsInner() {
           onChange={setWorksiteId}
           options={(meta?.worksites ?? []).map((w) => ({ value: w.id, label: w.name }))}
         />
-        <ComboBox
-          style={{ maxWidth: 200 }}
+        <SupplierPicker
+          style={{ maxWidth: 240 }}
           placeholder="Tous les fournisseurs"
+          allowCreate={false}
           value={contactId}
           onChange={setContactId}
-          options={(meta?.suppliers ?? []).map((s) => ({ value: s.id, label: s.name }))}
+          options={meta?.suppliers ?? []}
         />
         <select className="select" style={{ maxWidth: 180 }} value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">Toutes catégories</option>
@@ -1009,6 +1011,7 @@ function ExpenseModal({
   /** la facture a changé (bordereau relié / délié) : recharge-la sans fermer la fenêtre */
   onChanged: () => void;
 }) {
+  const [extraSuppliers, setExtraSuppliers] = useState<SupplierOption[]>([]);
   const [v, setV] = useState({
     date: toDateInput(expense?.date ?? new Date().toISOString()),
     dueDate: toDateInput(expense?.dueDate ?? null),
@@ -1334,15 +1337,12 @@ function ExpenseModal({
           </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>
             <label>{tr("Fournisseur")}</label>
-            <ComboBox
-              allowFree
-              placeholder="chercher ou saisir un nom"
-              value={v.contactId || v.supplierName}
-              onChange={(val) => {
-                const isId = meta.suppliers.some((s) => s.id === val);
-                setV((p) => ({ ...p, contactId: isId ? val : '', supplierName: isId ? '' : val }));
-              }}
-              options={meta.suppliers.map((s) => ({ value: s.id, label: s.name }))}
+            <SupplierPicker
+              value={v.contactId}
+              freeName={v.contactId ? null : v.supplierName || null}
+              onChange={(id) => setV((p) => ({ ...p, contactId: id, supplierName: id ? '' : p.supplierName }))}
+              options={[...meta.suppliers, ...extraSuppliers.filter((x) => !meta.suppliers.some((s) => s.id === x.id))]}
+              onCreated={(sup) => setExtraSuppliers((l) => [...l, sup])}
             />
           </div>
           <div className="field">

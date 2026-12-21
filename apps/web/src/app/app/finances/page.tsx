@@ -159,7 +159,9 @@ export default function FinancesPage() {
                     </tr>
                     {openSec === s.key && s.lines.map((l) => (
                       <tr key={l.label} style={{ background: 'var(--surface-2)' }}>
-                        <td style={{ paddingLeft: '2rem' }} className="muted">{l.label}</td>
+                        <td style={{ paddingLeft: '2rem' }} className="muted">
+                          {l.label === '(sans catégorie)' ? l.label : <Link href={`/app/achats?type=purchase&category=${encodeURIComponent(l.label)}${year ? `&year=${year}` : ''}`} title="Voir les factures de cette catégorie">{l.label} →</Link>}
+                        </td>
                         <td style={{ textAlign: 'right' }} className="muted"><Money value={l.amount} /></td>
                       </tr>
                     ))}

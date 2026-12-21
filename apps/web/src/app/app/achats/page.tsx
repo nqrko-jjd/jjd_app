@@ -119,8 +119,8 @@ function AchatsInner() {
   const [paid, setPaid] = useState(sp.get('paid') ?? '');
   const [worksiteId, setWorksiteId] = useState(sp.get('worksiteId') ?? '');
   const [contactId, setContactId] = useState('');
-  const [category, setCategory] = useState('');
-  const [year, setYear] = useState('');
+  const [category, setCategory] = useState(sp.get('category') ?? '');
+  const [year, setYear] = useState(sp.get('year') ?? '');
   const [type, setType] = useState(sp.get('type') ?? ''); // '' | purchase | sale | credit_note | delivery_slip
   const [linked, setLinked] = useState(''); // '' | 0 | 1 — ne s'applique qu'aux bordereaux
   const [page, setPage] = useState(1);

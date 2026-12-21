@@ -15,6 +15,7 @@ import { useSort, useColumnFilter, SortTh } from '@/lib/sort';
 import { rowNav } from '@/lib/rowNav';
 import { ContextMenu, useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import { PaginationBar } from '@/components/PaginationBar';
+import { AmountSuggestions } from '@/components/AmountSuggestions';
 import { useFullRows } from '@/lib/full-rows';
 import { ComboBox } from '@/components/ComboBox';
 import { FileDrop } from '@/components/FileDrop';
@@ -640,7 +641,10 @@ function AchatsInner() {
           <option value="pending">Fox : à transmettre</option>
           <option value="sent">Fox : transmis</option>
         </select>
-        <input className="input" style={{ maxWidth: 240 }} placeholder="Fournisseur, n°, notes…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div style={{ position: 'relative' }}>
+          <input className="input" style={{ maxWidth: 240 }} placeholder="Fournisseur, n°, montant, notes…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <AmountSuggestions q={q} onPick={setQ} />
+        </div>
         <select className="select" style={{ maxWidth: 150 }} value={paid} onChange={(e) => setPaid(e.target.value)}>
           <option value="">Payé & non payé</option>
           <option value="0">À régler (dont partiel)</option>

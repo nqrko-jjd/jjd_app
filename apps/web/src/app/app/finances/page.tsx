@@ -16,7 +16,6 @@ interface Pnl {
   labour: number;
   result: number;
   margin: number | null;
-  partnerRemuneration?: number;
   excluded?: { vat: number; linkedDeliverySlips: number };
 }
 interface ProfitDetail { id: string; ref: string; title: string; sell: number; buy: number; labour: number; transport: number; profit: number }
@@ -170,9 +169,8 @@ export default function FinancesPage() {
               </tbody>
               <tfoot><tr><td>Total dépenses</td><td style={{ textAlign: 'right' }}><Money value={data.expenses.total} /></td></tr></tfoot>
             </table>
-            {!!(data.partnerRemuneration || data.excluded?.vat || data.excluded?.linkedDeliverySlips) && (
+            {!!(data.excluded?.vat || data.excluded?.linkedDeliverySlips) && (
               <p className="muted" style={{ fontSize: '0.82rem', marginTop: '0.5rem' }}>
-                {!!data.partnerRemuneration && <>Résultat avant rémunération des associés : <Money value={data.result + data.partnerRemuneration} />. </>}
                 {!!data.excluded?.vat && <>TVA hors résultat (versée / remboursée, telle que saisie) : <Money value={data.excluded.vat} />. </>}
                 {!!data.excluded?.linkedDeliverySlips && <>Bordereaux déjà comptés dans leur facture, non repris : <Money value={data.excluded.linkedDeliverySlips} />.</>}
               </p>

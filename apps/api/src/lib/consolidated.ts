@@ -79,17 +79,17 @@ export function isLinkedSlip(e: { direction: string; linkedInvoiceId?: string | 
   return e.direction === 'delivery_slip' && !!e.linkedInvoiceId;
 }
 
-/** Rémunération d'un associé (Tonton, Julien, David) : une avance sur sa part de bénéfice, montrée sur sa propre ligne. */
-export function isPartnerRemuneration(cat: string | null): boolean {
-  const c = norm(cat).replace('remuneration', 'rémunération');
-  return c === 'rémunération - tonton' || c === 'rémunération - julien' || c === 'rémunération - david';
+/** Factures GT Light Concept (« Rémunération - Tonton ») : apporteur d'affaires / gestion de chantiers — une dépense normale,
+ *  montrée sur sa propre ligne pour la suivre (le comptable la passe en sous-traitance générale). */
+export function isGtLight(cat: string | null): boolean {
+  return norm(cat).replace('remuneration', 'rémunération') === 'rémunération - tonton';
 }
 
 /** Regroupe une catégorie de dépense dans une section du compte de résultat. */
 export function section(cat: string | null): string {
   const c = norm(cat);
   if (c.includes('m7')) return 'sous_traitance';
-  if (isPartnerRemuneration(cat)) return 'associes';
+  if (isGtLight(cat)) return 'gt_light';
   if (c.startsWith('rémunération') || c.startsWith('remuneration')) return 'salaires';
   if (c.includes('sous-trait')) return 'sous_traitance';
   if (c.startsWith('matériel') || c.startsWith('materiel')) return 'materiel';
@@ -105,8 +105,8 @@ export const SECTION_LABEL: Record<string, string> = {
   materiel: 'Matériel',
   sous_traitance: 'Sous-traitance',
   chantier_divers: 'Location / décheterie',
-  salaires: 'Rémunérations ouvriers',
-  associes: 'Rémunérations associés',
+  salaires: 'Rémunérations',
+  gt_light: 'GT Light (apporteur d’affaires / gestion)',
   vehicules: 'Véhicules',
   charges_fixes: 'Charges fixes',
   fiscal: 'TVA / impôts',
@@ -208,7 +208,6 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
     },
     expenses: { total: expenseTotal, sections, creditNotesAchat: round2(creditNoteAchatTotal) },
     labour: round2(labour),
-    partnerRemuneration: round2(expenseSections.get('associes')?.total ?? 0),
     excluded: { vat: round2(vatNet), linkedDeliverySlips: round2(linkedSlips) },
     timesheetLabour: round2(timeAgg._sum.amount ?? 0),
     result,

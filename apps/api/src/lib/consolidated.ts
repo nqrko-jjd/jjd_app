@@ -74,6 +74,14 @@ export function isVat(cat: string | null): boolean {
   return norm(cat) === 'tva';
 }
 
+/**
+ * Montant HT signé : une note de crédit (fournisseur ou client) est TOUJOURS négative — elle réduit les achats (de l'argent
+ * pour nous) ou le CA — quel que soit le signe sous lequel elle a été saisie ou importée.
+ */
+export function htOf(e: { direction: string; ht: number }): number {
+  return e.direction === 'credit_note' ? -Math.abs(e.ht) : e.ht;
+}
+
 /** Bordereau déjà relié à sa facture : la facture porte la dépense, le bordereau ne compte pas une seconde fois. */
 export function isLinkedSlip(e: { direction: string; linkedInvoiceId?: string | null }): boolean {
   return e.direction === 'delivery_slip' && !!e.linkedInvoiceId;
@@ -122,7 +130,9 @@ export interface ConsolidatedInput {
 
 export async function consolidatedPnl(input: ConsolidatedInput) {
   const where: Record<string, unknown> = { source: { not: 'demo' } };
-  if (input.year) where.year = input.year;
+  // période = date de la pièce (comme le comptable et la page Analyse) — la colonne « année » importée de l'Excel
+  // est vide sur certaines lignes et rattache d'autres à l'exercice précédent
+  if (input.year) where.date = { gte: new Date(Date.UTC(input.year, 0, 1)), lt: new Date(Date.UTC(input.year + 1, 0, 1)) };
   if (input.month && input.year) {
     where.date = {
       gte: new Date(Date.UTC(input.year, input.month - 1, 1)),
@@ -154,9 +164,9 @@ export async function consolidatedPnl(input: ConsolidatedInput) {
     if (e.direction === 'sale') {
       revenueByEntity[ent] = (revenueByEntity[ent] ?? 0) + e.ht;
     } else if (e.direction === 'credit_note' && isCreditNoteSale(e.categoryRaw)) {
-      creditNoteSales[ent] = (creditNoteSales[ent] ?? 0) + e.ht;
+      creditNoteSales[ent] = (creditNoteSales[ent] ?? 0) + htOf(e);
     } else if (e.direction === 'credit_note') {
-      if (!isVehicleFinancing(e.categoryRaw)) creditNoteAchatTotal += e.ht;
+      if (!isVehicleFinancing(e.categoryRaw)) creditNoteAchatTotal += htOf(e);
     } else if (isVehicleFinancing(e.categoryRaw)) {
       // crédit/leasing véhicule : financement, pas une dépense d'exploitation
       continue;
@@ -267,9 +277,9 @@ export async function profitShare(_year?: number) {
   for (const c of creditNotesRaw) {
     if (!c.worksiteId || isVehicleFinancing(c.categoryRaw)) continue;
     if (isCreditNoteSale(c.categoryRaw)) {
-      if (isPaid(c.paymentStatus)) sellMap.set(c.worksiteId, (sellMap.get(c.worksiteId) ?? 0) + c.ht);
+      if (isPaid(c.paymentStatus)) sellMap.set(c.worksiteId, (sellMap.get(c.worksiteId) ?? 0) + -Math.abs(c.ht)); // note de crédit : toujours négative
     } else {
-      buyMap.set(c.worksiteId, (buyMap.get(c.worksiteId) ?? 0) + c.ht);
+      buyMap.set(c.worksiteId, (buyMap.get(c.worksiteId) ?? 0) + -Math.abs(c.ht)); // note de crédit : toujours négative
     }
   }
   const timeMap = new Map(times.map((t) => [t.worksiteId, t._sum.amount ?? 0]));
@@ -364,7 +374,7 @@ export async function forecastReceivable() {
   }
   for (const e of ledgerSales) {
     if (e.direction === 'credit_note' && !isCreditNoteSale(e.categoryRaw)) continue; // avoir d'achat : n'est pas du facturé client
-    invoicedByWorksite.set(e.worksiteId!, (invoicedByWorksite.get(e.worksiteId!) ?? 0) + e.ht); // notes de crédit : ht déjà négatif
+    invoicedByWorksite.set(e.worksiteId!, (invoicedByWorksite.get(e.worksiteId!) ?? 0) + htOf(e)); // notes de crédit : toujours négatives
   }
 
   const quotedByWorksite = new Map<string, number>();

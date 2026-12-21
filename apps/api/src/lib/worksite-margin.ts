@@ -3,7 +3,7 @@ import { prisma } from '../db.js';
 import { worksiteTransport, type WorksiteTransport } from './vehicle-cost.js';
 import { invoiceWorksiteAllocation } from './invoice-allocation.js';
 import { expandAllocations, allocationSelect } from './ledger-allocation.js';
-import { isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction } from './consolidated.js';
+import { isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction, htOf } from './consolidated.js';
 
 /**
  * « Devisé HT » d'un chantier d'après les devis présents dans le logiciel : devis émis et
@@ -53,7 +53,7 @@ export async function worksiteInvoicedHtBatch(worksiteIds: string[]): Promise<Ma
   for (const e of ledger) {
     if (!e.worksiteId) continue;
     if (e.direction === 'sale' || (e.direction === 'credit_note' && isCreditNoteSale(e.categoryRaw))) {
-      totals.set(e.worksiteId, (totals.get(e.worksiteId) ?? 0) + e.ht);
+      totals.set(e.worksiteId, (totals.get(e.worksiteId) ?? 0) + htOf(e));
     }
   }
   return totals;
@@ -238,10 +238,10 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
       // signe déjà négatif dans la donnée — mais une note de crédit d'achat doit réduire
       // le coût matériaux, pas le CA (sinon vente et achat se neutralisent à tort).
       if (isCreditNoteSale(e.categoryRaw)) {
-        invoicedHt += e.ht;
-        paidHt += e.ht * paidFraction(e);
+        invoicedHt += htOf(e);
+        paidHt += htOf(e) * paidFraction(e);
       } else if (!isVehicleFinancing(e.categoryRaw)) {
-        materialCost += e.ht;
+        materialCost += htOf(e);
       }
     }
   }

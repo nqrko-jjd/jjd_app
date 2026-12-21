@@ -2,7 +2,7 @@ import { expenseBucket } from './analytics-breakdown.js';
 import { expandAllocations, allocationSelect } from './ledger-allocation.js';
 import { prisma } from '../db.js';
 import { round2 } from '@jjd/shared';
-import { section, SECTION_LABEL, entityOf, isVat, isLinkedSlip, isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction, PAID_OR_PARTIAL, PAID_SHARE_SELECT } from './consolidated.js';
+import { section, SECTION_LABEL, entityOf, isVat, isLinkedSlip, htOf, isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFraction, PAID_OR_PARTIAL, PAID_SHARE_SELECT } from './consolidated.js';
 
 /**
  * Séries pour la page « Analyse » : mensuel (CA / dépenses / résultat / heures),
@@ -74,12 +74,12 @@ export async function analytics(input: AnalyticsInput = {}) {
       m.invoiced += e.ht;
       m.collected += e.ht * paidFraction(e);
     } else if (e.direction === 'credit_note' && norm(e.categoryRaw).includes('vente')) {
-      m.revenue += e.ht; // signe déjà négatif
+      m.revenue += htOf(e); // toujours négatif
     } else if (!isVehicleFinancing(e.categoryRaw)) {
-      m.expenses += e.ht;
+      m.expenses += htOf(e);
       // Ventilation de présentation : même population et montants que expenses.
       // Les pointages estimés ne s’ajoutent pas aux rémunérations enregistrées.
-      m[expenseBucket(section(e.categoryRaw))] += e.ht;
+      m[expenseBucket(section(e.categoryRaw))] += htOf(e);
     }
   }
   for (const t of times) {
@@ -116,8 +116,8 @@ export async function analytics(input: AnalyticsInput = {}) {
       const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
       if (!keep(ent)) continue;
       if (e.direction === 'sale') { revenue += e.ht; collected += e.ht * paidFraction(e); }
-      else if (e.direction === 'credit_note' && norm(e.categoryRaw).includes('vente')) revenue += e.ht;
-      else if (!isVehicleFinancing(e.categoryRaw)) expenses += e.ht;
+      else if (e.direction === 'credit_note' && norm(e.categoryRaw).includes('vente')) revenue += htOf(e);
+      else if (!isVehicleFinancing(e.categoryRaw)) expenses += htOf(e);
     }
     return { revenue: round2(revenue), expenses: round2(expenses), result: round2(revenue - expenses), collected: round2(collected) };
   };
@@ -150,7 +150,7 @@ export async function analytics(input: AnalyticsInput = {}) {
     const ent = entityOf(e.categoryRaw, e.worksite?.entity ?? null);
     if (!keep(ent)) continue;
     const sec = section(e.categoryRaw);
-    expBySection.set(sec, (expBySection.get(sec) ?? 0) + e.ht);
+    expBySection.set(sec, (expBySection.get(sec) ?? 0) + htOf(e));
   }
   const expenseSections = [...expBySection.entries()]
     .map(([key, total]) => ({ key, label: SECTION_LABEL[key] ?? key, total: round2(total) }))
@@ -197,9 +197,9 @@ export async function analytics(input: AnalyticsInput = {}) {
   for (const c of creditNotesRaw) {
     if (!c.worksiteId || isVehicleFinancing(c.categoryRaw)) continue;
     if (isCreditNoteSale(c.categoryRaw)) {
-      if (isPaid(c.paymentStatus)) sellW.set(c.worksiteId, (sellW.get(c.worksiteId) ?? 0) + c.ht);
+      if (isPaid(c.paymentStatus)) sellW.set(c.worksiteId, (sellW.get(c.worksiteId) ?? 0) + -Math.abs(c.ht)); // note de crédit : toujours négative
     } else {
-      buyW.set(c.worksiteId, (buyW.get(c.worksiteId) ?? 0) + c.ht);
+      buyW.set(c.worksiteId, (buyW.get(c.worksiteId) ?? 0) + -Math.abs(c.ht)); // note de crédit : toujours négative
     }
   }
   const timeW = new Map(timeByWs.map((t) => [t.worksiteId, t._sum.amount ?? 0]));

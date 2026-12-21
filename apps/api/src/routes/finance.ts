@@ -23,6 +23,7 @@ import { RECONCILED, UNRECONCILED, pairSuggestions, pairTransactions, unpairTran
 import { normalizeBankLabel } from '../lib/bank-names.js';
 import { createExpenseFromBankTx, addBankExpenseRule, listBankExpenseRules, deleteBankExpenseRule, suggestPattern, fleetHitForTx, guessSupplier, txText, ruleMatches } from '../lib/bank-expense.js';
 import { parseDirectDebit } from '../lib/bank-direct-debit-parse.js';
+import { parseLukoilInvoice, checkLukoil, type LukoilTx } from '../lib/lukoil.js';
 
 export const financeRouter = Router();
 financeRouter.get('/suppliers', requireAuth(...OFFICE), asyncHandler(async (_req, res) => {
@@ -755,6 +756,51 @@ const ruleInput = z.object({
   notes: z.string().max(500).nullish(),
 });
 /** Crée (ou remplace, même texte) une règle et l'applique tout de suite à l'historique non rapproché. */
+/**
+ * Contrôle d'une facture mensuelle Lukoil (PDF) : chaque plein payé par carte doit y figurer. Ne modifie rien :
+ * lit la facture, la compare aux paiements « LUKOIL » de la banque et liste ce qui est à réclamer à Lukoil.
+ */
+financeRouter.post(
+  '/lukoil/check',
+  requireAuth(...OFFICE),
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(422, 'Aucun fichier');
+    if (!(await pdftotextAvailable())) throw new HttpError(503, 'Lecture des PDF indisponible sur le serveur (pdftotext manquant)');
+    const inv = parseLukoilInvoice(await pdfToRawText(req.file.buffer));
+    if (!inv.lines.length || !inv.date) throw new HttpError(422, 'Ce PDF ne ressemble pas à une facture Lukoil (aucun plein trouvé).');
+    const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    const from = new Date(Date.parse(`${inv.date.slice(0, 7)}-01T00:00:00Z`) - 10 * 86_400_000);
+    const to = new Date(Date.parse(`${inv.date}T00:00:00Z`) + 10 * 86_400_000);
+    const rows = await prisma.bankTransaction.findMany({
+      where: {
+        amount: { lt: 0 },
+        AND: [
+          { OR: [{ valueDate: { gte: from, lte: to } }, { valueDate: null, bookingDate: { gte: from, lte: to } }] },
+          { OR: [{ description: { contains: 'lukoil', ...insensitive } }, { counterpartyName: { contains: 'lukoil', ...insensitive } }] },
+        ],
+      },
+      select: { id: true, bookingDate: true, valueDate: true, amount: true, description: true, counterpartyName: true },
+      orderBy: { valueDate: 'asc' },
+    });
+    const txs: LukoilTx[] = rows.flatMap((r) => {
+      const date = day(r.valueDate ?? r.bookingDate);
+      return date ? [{ id: r.id, date, amount: Math.abs(r.amount ?? 0), label: (r.description ?? r.counterpartyName ?? 'LUKOIL').trim() }] : [];
+    });
+    const check = checkLukoil(inv, txs);
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    res.json({
+      invoice: { number: inv.number, date: inv.date, total: inv.total, sum: inv.sum, lines: inv.lines.length, consistent: inv.total != null && Math.abs(inv.total - inv.sum) < 0.01 },
+      ...check,
+      totals: {
+        matched: round2(check.matched.reduce((s, m) => s + m.tx.amount, 0)),
+        toClaim: round2(check.toClaim.reduce((s, t) => s + t.amount, 0)),
+        invoiceOnly: round2(check.invoiceOnly.reduce((s, l) => s + l.amount, 0)),
+      },
+    });
+  }),
+);
+
 financeRouter.post('/bank-expense-rules', requireAuth(...OFFICE), asyncHandler(async (req, res) => {
   const d = ruleInput.parse(req.body ?? {});
   const { rule, applied } = await addBankExpenseRule({ ...d, contactId: d.contactId ?? null }, req.user!.id);

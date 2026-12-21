@@ -7,6 +7,7 @@ import { PageHead, Money, Avatar, formatDateBE } from '@/lib/ui';
 import { SkeletonRows, ErrorState } from '@/components/States';
 import { FormModal } from '@/components/FormModal';
 import { BankExpenseCreate } from '@/components/BankExpenseCreate';
+import { LukoilCheck } from '@/components/LukoilCheck';
 
 interface PersonRef { id: string; firstName: string; lastName: string | null; displayName: string | null; photoThumbUrl: string | null; active: boolean }
 interface Card {
@@ -46,7 +47,7 @@ export default function CardsPage() {
       <PageHead
         title="Cartes & comptes"
         sub={data ? `${cards.length} carte(s) · ${new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' }).format(month)} dépensés ce mois${toJustify ? ` · ${toJustify} paiement(s) sans justificatif` : ''}` : undefined}
-        action={<><ImportStatement onDone={() => { reload(); reloadAcc(); }} /><button className="btn" onClick={() => setAdding(true)}>+ Ajouter une carte</button><Link href="/app/finances/banque" className="btn">← Rapprochement bancaire</Link></>}
+        action={<><ImportStatement onDone={() => { reload(); reloadAcc(); }} /><LukoilCheck /><button className="btn" onClick={() => setAdding(true)}>+ Ajouter une carte</button><Link href="/app/finances/banque" className="btn">← Rapprochement bancaire</Link></>}
       />
       {error ? <ErrorState message={String(error)} onRetry={reload} /> : loading && !data ? <SkeletonRows rows={4} /> : (
         <>

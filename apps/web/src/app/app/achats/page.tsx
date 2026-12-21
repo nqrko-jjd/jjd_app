@@ -48,6 +48,7 @@ interface Expense {
   paid: boolean;
   paidAmount: number;
   remainingAmount: number;
+  settledManually?: boolean;
   hasPdf: boolean;
   receipts: {id:string;source:string;xmlPath:string|null}[];
   foxExportedAt: string | null;
@@ -1484,6 +1485,13 @@ function ExpenseModal({
             <div className="field" style={{ gridColumn: '1 / -1' }}>
               <label>Paiement (rapprochement bancaire)</label>
               {expense.paidAmount > 0 && <p>Payé : <Money value={expense.paidAmount} /> · Reste à payer : <Money value={expense.remainingAmount} /></p>}
+              {expense.settledManually && <p><span className="badge ok">Soldée à la main</span> <button type="button" className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={async () => { await api(`/api/finance/expenses/${expense.id}`, { method: 'PATCH', body: { settledManually: false } }); onChanged?.(); }}>Annuler</button></p>}
+              {!expense.settledManually && expense.remainingAmount > 0 && (expense.paidAmount > 0 || expense.direction === 'purchase') && (
+                <p className="muted" style={{ fontSize: '0.82rem' }}>
+                  Le reste est réglé autrement (note de crédit attendue, arrondi, compensation) ?{' '}
+                  <button type="button" className="btn ghost" style={{ fontSize: '0.78rem' }} onClick={async () => { if (!window.confirm(`Marquer cette facture comme soldée ? Le reste de ${expense.remainingAmount.toFixed(2).replace('.', ',')} € ne sera plus compté comme à payer.`)) return; await api(`/api/finance/expenses/${expense.id}`, { method: 'PATCH', body: { settledManually: true } }); onChanged?.(); }}>Marquer comme soldée</button>
+                </p>
+              )}
               {bankMatches.length > 0 && (
                 <div className="grid" style={{ gap: '0.4rem', marginBottom: '0.5rem' }}>
                   {bankMatches.map((m) => (

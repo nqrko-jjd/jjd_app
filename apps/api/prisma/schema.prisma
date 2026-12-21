@@ -942,6 +942,7 @@ model LedgerEntry {
   quarter       String?
   paymentStatus String? // "Payé" | "Non payé" | ...
   paidOn        DateTime? // date de paiement (rapprochement ou saisie manuelle)
+  settledManually Boolean @default(false) // soldée à la main (reste dû connu mais réglé autrement : NC attendue, arrondi…)
   bankComm      String?
   notes         String?
   pdfPath       String? // pièce jointe (PDF ou image), via storeFile -> uploads/expenses/…

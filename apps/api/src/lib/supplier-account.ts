@@ -1,7 +1,7 @@
 import { round2 } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { allocationSnapshot } from './bank-allocation.js';
-import { isPaid } from './consolidated.js';
+import { isPaid, isVehicleFinancing } from './consolidated.js';
 import { purchaseRemaining, PURCHASE_PAYMENT_TOLERANCE } from './payment-tolerance.js';
 
 export async function supplierAccounts() {
@@ -36,13 +36,15 @@ export async function supplierAccounts() {
   for (const l of ledger) {
     // Sales credit notes do not belong to the supplier account.
     if (l.direction === 'credit_note' && /vente/i.test(l.categoryRaw ?? '')) continue;
+    // crédit auto / leasing (financement d'un véhicule) : pas un avoir fournisseur
+    if (isVehicleFinancing(l.categoryRaw)) continue;
     const g = group(l.contactId, l.contact?.name ?? l.supplierName ?? 'Fournisseur à identifier');
     const total = Math.abs(l.ttc ?? l.ht);
     if (l.direction === 'credit_note') {
       if (!settlements.get(l.contactId ?? '')?.settledCreditIds.includes(l.id)) g.credits += Math.max(0, total - (snapshot.creditApplied.get(l.id) ?? 0));
       continue;
     }
-    const paid = snapshot.ledgerPaid.has(l.id) ? snapshot.ledgerPaid.get(l.id)! : isPaid(l.paymentStatus) ? total : 0;
+    const paid = l.settledManually ? total : snapshot.ledgerPaid.has(l.id) ? snapshot.ledgerPaid.get(l.id)! : isPaid(l.paymentStatus) ? total : 0;
     const remaining = purchaseRemaining(total, paid);
     g.openTtc += remaining;
     g.invoices.push({ id: l.id, number: l.docNumber, date: l.date, dueDate: l.dueDate, total, paid: round2(paid), remaining });

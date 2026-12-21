@@ -226,8 +226,10 @@ function paymentOf(e: { id: string; ttc: number | null; ht: number; paymentStatu
   return e.direction === 'delivery_slip' && e.linkedInvoice ? expensePayment(e.linkedInvoice, payments) : expensePayment(e, payments);
 }
 
-function expensePayment(e: { id: string; ttc: number | null; ht: number; paymentStatus: string | null }, payments: Awaited<ReturnType<typeof allocationSnapshot>>) {
+function expensePayment(e: { id: string; ttc: number | null; ht: number; paymentStatus: string | null; settledManually?: boolean }, payments: Awaited<ReturnType<typeof allocationSnapshot>>) {
   const total = Math.abs(e.ttc ?? e.ht);
+  // soldée à la main (NC attendue, petit reste d'arrondi…) : réglée, même si les paiements liés ne couvrent pas tout
+  if (e.settledManually) return { paidAmount: total, remainingAmount: 0, paid: true, paymentStatus: 'Payé' };
   const manuallyPaid = (e.paymentStatus ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').trim() === 'paye';
   // un avoir dont le crédit est entièrement imputé sur des factures est « réglé » (creditApplied) ; une facture payée par avoir passe par ledgerPaid
   const paidAmount = Math.min(total, payments.ledgerPaid.get(e.id) ?? payments.creditApplied.get(e.id) ?? (manuallyPaid ? total : 0));
@@ -1266,6 +1268,11 @@ expensesRouter.patch(
       }
     }
     if (d.supplierName !== undefined && !d.contactId) data.supplierName = d.supplierName ?? null;
+    // « Marquer comme soldée » : le reste dû est réglé autrement (note de crédit attendue, arrondi, compensation)
+    if (typeof req.body?.settledManually === 'boolean') {
+      data.settledManually = req.body.settledManually;
+      if (req.body.settledManually) { data.paymentStatus = 'Payé'; data.paidOn = existing.paidOn ?? new Date(); }
+    }
     if (d.categoryCode !== undefined) {
       data.categoryCode = d.categoryCode ?? null;
       data.categoryRaw = d.categoryCode

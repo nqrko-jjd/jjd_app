@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 
 const cents = (n: number) => Math.round(Math.abs(n) * 100);
+const slipInvoiceId = (l: { direction?: string | null; linkedInvoice?: { id: string } | null } | null | undefined) => (l?.direction === 'delivery_slip' && l.linkedInvoice ? l.linkedInvoice.id : null);
 export interface AllocationLine {
   id: string; transactionId: string; invoiceId: string;
   transactionTotal: number; invoiceTotal: number; amount: number | null;
@@ -26,7 +27,7 @@ export function allocateLines(lines: AllocationLine[]) {
 export async function allocationSnapshot(db: Prisma.TransactionClient = prisma) {
   const matches = await db.bankTransactionMatch.findMany({
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    include: { bankTransaction: true, ledgerEntry: true, document: true },
+    include: { bankTransaction: true, ledgerEntry: { include: { linkedInvoice: { select: { id: true, ttc: true, ht: true } } } }, document: true },
   });
   const numbers = matches.flatMap(m => m.ledgerEntry?.direction === 'sale' && m.ledgerEntry.docNumber ? [m.ledgerEntry.docNumber] : []);
   const docs = numbers.length ? await db.document.findMany({ where: { number: { in: numbers }, kind: { in: ['invoice', 'deposit_invoice'] } }, select: { id: true, number: true, contactId: true, totalTtc: true } }) : [];
@@ -34,14 +35,17 @@ export async function allocationSnapshot(db: Prisma.TransactionClient = prisma) 
     const l = m.ledgerEntry;
     const twins = l?.direction === 'sale' ? docs.filter(d => d.number === l.docNumber && (!l.contactId || d.contactId === l.contactId)) : [];
     const id = m.documentId ?? l?.documentId ?? (twins.length === 1 ? twins[0]!.id : null);
-    return id ? `document:${id}` : `ledger:${m.ledgerEntryId}`;
+    // un paiement rapproché d'un bordereau relié à une facture est un paiement de cette facture (une seule dépense)
+    return id ? `document:${id}` : `ledger:${slipInvoiceId(l) ?? m.ledgerEntryId}`;
   };
-  const result = allocateLines(matches.map(m => ({ id: m.id, transactionId: m.bankTransactionId, invoiceId: keyFor(m), transactionTotal: m.bankTransaction.amount ?? 0, invoiceTotal: m.document?.totalTtc ?? m.ledgerEntry?.ttc ?? m.ledgerEntry?.ht ?? 0, amount: m.amount })));
+  const result = allocateLines(matches.map(m => ({ id: m.id, transactionId: m.bankTransactionId, invoiceId: keyFor(m), transactionTotal: m.bankTransaction.amount ?? 0, invoiceTotal: m.document?.totalTtc ?? (slipInvoiceId(m.ledgerEntry) ? (m.ledgerEntry!.linkedInvoice!.ttc ?? m.ledgerEntry!.linkedInvoice!.ht) : (m.ledgerEntry?.ttc ?? m.ledgerEntry?.ht ?? 0)), amount: m.amount })));
   const ledgerPaid = new Map<string, number>();
   const docPaid = new Map<string, number>();
   for (const m of matches) {
     const key = keyFor(m);
     if (m.ledgerEntryId) ledgerPaid.set(m.ledgerEntryId, result.invoices.get(key) ?? 0);
+    const viaSlip = slipInvoiceId(m.ledgerEntry);
+    if (viaSlip) ledgerPaid.set(viaSlip, result.invoices.get(key) ?? 0);
     if (key.startsWith('document:')) docPaid.set(key.slice(9), result.invoices.get(key) ?? 0);
   }
   // Avoirs imputés sur des factures d'achat : un règlement de la facture sans virement ; le crédit de l'avoir diminue d'autant.

@@ -934,7 +934,12 @@ function LinkedSlips({ expense, onOpen, onChanged }: { expense: Expense; onOpen:
           {expense.worksiteAllocation.map((a, i) => (
             <div key={i} style={{ display: 'flex', gap: '0.8rem', fontSize: '0.88rem', padding: '0.1rem 0' }}>
               <span className="mono">{a.ref ?? 'Sans chantier'}</span>
-              <span className="muted">{a.worksiteId === expense.worksiteId ? 'reste de la facture (non couvert par un bordereau)' : 'bordereaux de ce chantier'}</span>
+              <span className="muted">{(() => {
+                if (a.worksiteId !== expense.worksiteId) return 'bordereaux de ce chantier';
+                const own = Math.round(slips.filter((b) => b.worksite?.ref === a.ref).reduce((t, b) => t + b.ht, 0) * 100) / 100;
+                const rest = Math.round((a.ht - own) * 100) / 100;
+                return rest > 0.05 ? (own > 0 ? `bordereaux (${formatEur(own)}) + reste non couvert (${formatEur(rest)})` : 'reste de la facture (non couvert par un bordereau)') : 'bordereaux de ce chantier';
+              })()}</span>
               <span style={{ marginLeft: 'auto' }}>{formatEur(a.ht)} HT</span>
             </div>
           ))}
@@ -1413,6 +1418,13 @@ function ExpenseModal({
                 onChange={(val) => set('worksiteId', val)}
                 options={meta.worksites.map((w) => ({ value: w.id, label: w.name }))}
               />
+              {(expense?.worksiteAllocation?.length ?? 0) > 1 && (
+                <div className="banner" style={{ marginTop: 6, display: 'block', fontSize: '0.85rem' }}>
+                  <strong>Cette facture est répartie sur {expense!.worksiteAllocation!.length} chantiers</strong>, d’après ses bordereaux :{' '}
+                  {expense!.worksiteAllocation!.map((a) => `${a.ref ?? 'sans chantier'} (${formatEur(a.ht)} HT)`).join(' · ')}.
+                  <div className="muted">Les chantiers des bordereaux reliés s’appliquent automatiquement ; le champ ci-dessus ne sert qu’au reste non couvert.</div>
+                </div>
+              )}
             </div>
           )}
           <div className="field">

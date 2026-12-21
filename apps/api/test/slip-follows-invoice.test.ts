@@ -49,3 +49,18 @@ test('un bordereau relié suit sa facture : payé comme elle, absent de la liste
   assert.deepEqual(dueSlips, ['BD-SLIP-2', 'BD-SLIP-3']);
   void slipFree;
 });
+
+test('un paiement rapproché d\'un bordereau relié compte pour la facture', async () => {
+  const inv = await entry({ direction: 'purchase', docNumber: 'FT-SLIP-PAY', supplierName: 'Vector Test SRL', ht: 100, ttc: 121, paymentStatus: 'Non payé', date: new Date('2026-10-05') });
+  const slip = await entry({ direction: 'delivery_slip', docNumber: 'BD-SLIP-PAY', supplierName: 'Vector Test SRL', ht: 100, ttc: 121, linkedInvoiceId: inv.id, date: new Date('2026-10-04') });
+  const tx = await prisma.bankTransaction.create({ data: { bookingDate: new Date('2026-10-06'), valueDate: new Date('2026-10-06'), amount: -121, description: 'VECTOR TEST', source: 'test-slip' } as never });
+  await prisma.bankTransactionMatch.create({ data: { bankTransactionId: tx.id, ledgerEntryId: slip.id } as never });
+  try {
+    const one = (await get(`/${inv.id}`)).expense;
+    assert.equal(one.paymentStatus, 'Payé', 'la facture est payée par le paiement du bordereau');
+    assert.equal(one.remainingAmount, 0);
+  } finally {
+    await prisma.bankTransactionMatch.deleteMany({ where: { bankTransactionId: tx.id } });
+    await prisma.bankTransaction.delete({ where: { id: tx.id } });
+  }
+});

@@ -19,6 +19,7 @@ export interface LedgerLite {
   supplierName: string | null;
   contactName: string | null;
   documentId: string | null;
+  categoryRaw?: string | null; // pour distinguer une note de crédit fournisseur d'une note de crédit client
 }
 
 export const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '');
@@ -45,7 +46,12 @@ export function sideMatches(tx: TxLite, l: LedgerLite): boolean {
   if (!tx.side) return false;
   if (l.direction === 'sale') return tx.side !== 'out'; // encaissement
   if (l.direction === 'purchase') return tx.side !== 'in'; // décaissement
-  return true; // note de crédit : les deux sens possibles
+  // note de crédit : un fournisseur nous rembourse (entrant), on rembourse un client (sortant) — jamais l'inverse
+  if (l.direction === 'credit_note') {
+    const vente = /vente/i.test(l.categoryRaw ?? '');
+    return vente ? tx.side !== 'in' : tx.side !== 'out';
+  }
+  return true;
 }
 
 export const amountOf = (l: LedgerLite) => Math.abs(l.ttc ?? l.ht ?? 0);
@@ -71,7 +77,15 @@ export type AliasCheck = (tx: TxLite, l: LedgerLite) => boolean;
 export function partyCoherent(tx: TxLite, l: LedgerLite, alias?: AliasCheck): boolean {
   if (l.direction === 'sale') return true; // un client paie souvent via un tiers (notaire, syndic, banque) : pas de filtre
   const words = partyWords(tx);
-  if (!words.length) return true;
+  if (!words.length) {
+    // libellé fait de mots courts (« BIG MAT », « M B O ») : on compare le nom collé (« bigmat ») au fournisseur
+    const glued = norm(tx.counterpartyName ?? '').replace(/[^a-z]/g, '');
+    if (glued.length >= 5 && !/^(other|unknown|inconnu)/.test(glued)) {
+      const supGlued = norm(`${l.supplierName ?? ''} ${l.contactName ?? ''}`).replace(/[^a-z]/g, '');
+      return supGlued.includes(glued.slice(0, 5)) || !!alias?.(tx, l);
+    }
+    return true;
+  }
   // frais bancaires (« FRAIS DE GESTION CARTE », « PARTICIPATION AUX FRAIS ») : facturés par la banque elle-même
   if (/\b(frais|cout|couts|participation|interets?|commission)\b/.test(norm(tx.counterpartyName || tx.description || '').split(' ').slice(0, 4).join(' '))
     && /\b(belfius|ing|bnp|kbc|isabel)\b/.test(norm(`${l.supplierName ?? ''} ${l.contactName ?? ''}`))) return true;

@@ -18,6 +18,7 @@ import { migrateCrmStages, ensureCrmStageTrigger } from './lib/crm-sync.js';
 import { rereadOldInvoiceLines } from './lib/purchase-lines.js';
 import { defaultStockDisplayUnits } from './lib/stock.js';
 import { linkUnlinkedSuppliers } from './lib/supplier-resolve.js';
+import { dedupeCategories } from './lib/category-dedupe.js';
 import { resumeCampaignSends } from './routes/campaigns.js';
 import { backfillWorksiteGeo } from './lib/worksite-geo.js';
 import { pontoConfigured } from './lib/ponto.js';
@@ -83,6 +84,7 @@ void rereadOldInvoiceLines().catch((e) => console.error('[backfill] relecture de
 void resumeCampaignSends().catch((e) => console.error('[campagne] reprise des envois', e));
 void defaultStockDisplayUnits().catch((e) => console.error('[backfill] unité d’affichage du stock', e));
 void fixPositiveImportedCreditNotes().then((n) => { if (n) console.log(`[backfill] ${n} note(s) de crédit importée(s) remise(s) en négatif`); }).catch((e) => console.error('[backfill] signe des notes de crédit', e));
+void dedupeCategories().then((n) => { if (n) console.log(`[backfill] catégories en double fusionnées (${n} dépense(s))`); }).catch((e) => console.error('[backfill] catégories en double', e));
 void linkUnlinkedSuppliers().then((n) => { if (n) console.log(`[backfill] ${n} dépense(s) reliée(s) à leur fiche fournisseur`); }).catch((e) => console.error('[backfill] fiches fournisseurs', e));
 {
   const n = await backfillBankMatches();

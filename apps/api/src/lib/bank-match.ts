@@ -236,7 +236,7 @@ export async function suspiciousMatchTxIds(): Promise<string[]> {
     where: { OR: [{ matchConfidence: 'good' }, { matchConfidence: null }], matches: { some: { ledgerEntryId: { not: null } } } },
     select: {
       id: true, amount: true, bookingDate: true, structuredComm: true, counterpartyName: true, side: true, description: true,
-      matches: { select: { amount: true, ledgerEntry: { select: { id: true, ttc: true, ht: true, date: true, direction: true, bankComm: true, supplierName: true, documentId: true, contact: { select: { name: true } } } } } },
+      matches: { select: { amount: true, ledgerEntry: { select: { id: true, ttc: true, ht: true, date: true, direction: true, bankComm: true, supplierName: true, documentId: true, categoryRaw: true, contact: { select: { name: true } } } } } },
     },
   });
   return txs.filter((t) => t.matches.some((m) => {
@@ -244,7 +244,7 @@ export async function suspiciousMatchTxIds(): Promise<string[]> {
     if (!l) return false;
     // lien « vide » (0 € affecté) sur un paiement réel : le paiement reste accroché à un fournisseur sans rien régler
     if (m.amount !== null && Math.abs(m.amount) < 0.005 && Math.abs(t.amount ?? 0) >= 0.01) return true;
-    const lite: LedgerLite = { id: l.id, ttc: l.ttc, ht: l.ht, date: l.date, direction: l.direction, bankComm: l.bankComm, supplierName: l.supplierName, contactName: l.contact?.name ?? null, documentId: l.documentId };
+    const lite: LedgerLite = { id: l.id, ttc: l.ttc, ht: l.ht, date: l.date, direction: l.direction, bankComm: l.bankComm, supplierName: l.supplierName, contactName: l.contact?.name ?? null, documentId: l.documentId, categoryRaw: l.categoryRaw };
     return !partyCoherent(t as TxLite, lite, alias);
   })).map((t) => t.id);
 }
@@ -286,12 +286,12 @@ export async function autoMatchAll(
   const ledgerRows = await prisma.ledgerEntry.findMany({
     select: {
       id: true, ttc: true, ht: true, date: true, direction: true, bankComm: true, docNumber: true,
-      supplierName: true, contact: { select: { name: true } }, documentId: true,
+      supplierName: true, contact: { select: { name: true } }, documentId: true, categoryRaw: true,
     },
   });
   const ledgers: LedgerLite[] = ledgerRows.map((l) => ({
     id: l.id, ttc: l.ttc, ht: l.ht, date: l.date, direction: l.direction, bankComm: l.bankComm,
-    supplierName: l.supplierName, contactName: l.contact?.name ?? null, documentId: l.documentId,
+    supplierName: l.supplierName, contactName: l.contact?.name ?? null, documentId: l.documentId, categoryRaw: l.categoryRaw,
   }));
   const docNumberById = new Map(ledgerRows.map((l) => [l.id, alnum(l.docNumber)]));
   const rawNumberById = new Map(ledgerRows.map((l) => [l.id, (l.docNumber ?? '').trim()]));

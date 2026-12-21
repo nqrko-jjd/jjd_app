@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError } from './http.js';
+import { fuelDefaults } from './fuel-suppliers.js';
 
 export interface PurchaseData {
   direction: 'purchase' | 'credit_note' | 'delivery_slip';
@@ -94,13 +95,14 @@ export async function receivePurchase(input: {sourceRef:string;source:'email'|'p
       reason = input.reviewOnly;
     } else if (!reason) {
       const date = new Date(d.date!);
-      const categoryCode = d.direction === 'delivery_slip' ? null : await supplierCategory(tx, d.contactId);
+      const fuel = await fuelDefaults(tx, d);
+      const categoryCode = fuel?.categoryCode ?? (d.direction === 'delivery_slip' ? null : await supplierCategory(tx, d.contactId));
       const row = await tx.ledgerEntry.create({data:{
         ...vatFields(d.ht!, d.ttc!, d.vatRate), categoryCode,
         direction:d.direction,docType:docTypeOf(d.direction),
         docNumber:d.docNumber,supplierName:d.supplierName,supplierVat:d.supplierVat,contactId:d.contactId,
         date,dueDate:d.dueDate?new Date(d.dueDate):null,year:date.getFullYear(),month:String(date.getMonth()+1),quarter:'T'+Math.ceil((date.getMonth()+1)/3),
-        ht:Math.abs(d.ht!),ttc:Math.abs(d.ttc!),worksiteId:d.worksiteId,worksiteRef:d.worksiteRef,
+        ht:Math.abs(d.ht!),ttc:Math.abs(d.ttc!),worksiteId:d.worksiteId??fuel?.worksiteId,worksiteRef:d.worksiteRef??(fuel?.worksiteId?fuel.worksiteRef:undefined),
         pdfPath:input.pdfPath,source:input.source,paymentStatus:'Non payé',
       }});
       ledgerEntryId=row.id;
@@ -152,7 +154,8 @@ export async function createReviewedPurchase(id:string,d:PurchaseData,actorId:st
     if(!receipt) throw new HttpError(404,'Document introuvable.');
     if(receipt.status!=='review') throw new HttpError(409,'Document déjà traité.');
     const date=new Date(d.date!);
-    const categoryCode=d.direction==='delivery_slip'?null:await supplierCategory(tx,d.contactId);
+    const fuel=await fuelDefaults(tx,d);
+    const categoryCode=fuel?.categoryCode??(d.direction==='delivery_slip'?null:await supplierCategory(tx,d.contactId));
     const row=await tx.ledgerEntry.create({data:{
       ...vatFields(d.ht!,d.ttc!,d.vatRate),categoryCode,
       direction:d.direction,docType:docTypeOf(d.direction),
@@ -160,7 +163,7 @@ export async function createReviewedPurchase(id:string,d:PurchaseData,actorId:st
       date,dueDate:d.dueDate?new Date(d.dueDate):null,year:date.getFullYear(),month:String(date.getMonth()+1),quarter:'T'+Math.ceil((date.getMonth()+1)/3),
       ht:Math.abs(d.ht!),ttc:Math.abs(d.ttc!),pdfPath:receipt.pdfPath,source:receipt.source,paymentStatus:'Non payé',createdById:actorId,
       // Garde le chantier lu sur le PDF : un bordereau sert justement à répartir la facture par chantier.
-      worksiteId:payloadOf(receipt).worksiteId??null,worksiteRef:payloadOf(receipt).worksiteRef??null,
+      worksiteId:payloadOf(receipt).worksiteId??fuel?.worksiteId??null,worksiteRef:payloadOf(receipt).worksiteRef??(fuel?.worksiteId?fuel.worksiteRef:null),
     }});
     await tx.purchaseReceipt.update({where:{id},data:{ledgerEntryId:row.id,status:'imported',reason:null}});
     await tx.auditLog.create({data:{actorId,action:'create_from_receipt',entity:'ledgerEntry',entityId:row.id,meta:{receiptId:id,manualReview:true}}});

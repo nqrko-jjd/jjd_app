@@ -26,6 +26,7 @@ import { nameOverlap } from '../lib/bank-match.js';
 import { allocationSnapshot } from '../lib/bank-allocation.js';
 import { purchaseRemaining } from '../lib/payment-tolerance.js';
 import { extractDocumentInfo, suggestExpenseCategory } from '../lib/document-extract.js';
+import { fuelDefaults } from '../lib/fuel-suppliers.js';
 import { toCsv, readTableBuffer, pick } from '../lib/table-io.js';
 import { invoiceMailboxConfigured, syncInvoiceMailbox, reprocessEmailEntries, repairSuspiciousTotals, scanInvoiceMailboxHistory, PROCESSED_MAILBOX, startHistoryImport, historyJobStatus } from '../lib/invoice-mailbox.js';
 import { scanAllEntriesForRefs } from '../lib/purchase-ref-scan.js';
@@ -970,7 +971,10 @@ expensesRouter.post(
     }
     const extraction = await extractDocumentInfo(req.file.buffer, req.file.mimetype, ['supplier', 'both']);
     const isPdf = req.file.mimetype === 'application/pdf';
-    const suggestedCategory = isPdf ? await suggestExpenseCategory(req.file.buffer, extraction.contactId) : null;
+    // recharge Tesla : toujours Carburant + poste E-02 (voir lib/fuel-suppliers.ts)
+    const fuel = await fuelDefaults(prisma, { supplierName: extraction.contactName, ttc: extraction.totalTtc });
+    if (fuel && !extraction.worksiteId && fuel.worksiteId) { extraction.worksiteId = fuel.worksiteId; extraction.worksiteRef = fuel.worksiteRef; }
+    const suggestedCategory = fuel ? { code: fuel.categoryCode, label: 'Carburant', source: 'supplier' as const } : isPdf ? await suggestExpenseCategory(req.file.buffer, extraction.contactId) : null;
     res.json({ extraction, suggestedCategory });
   }),
 );

@@ -41,7 +41,9 @@ export async function supplierAccounts() {
     const g = group(l.contactId, l.contact?.name ?? l.supplierName ?? 'Fournisseur à identifier');
     const total = Math.abs(l.ttc ?? l.ht);
     if (l.direction === 'credit_note') {
-      if (!settlements.get(l.contactId ?? '')?.settledCreditIds.includes(l.id)) g.credits += Math.max(0, total - (snapshot.creditApplied.get(l.id) ?? 0));
+      // un avoir « Payé » (déjà déduit d'un relevé ou remboursé) ou marqué soldé n'est plus un crédit disponible
+      const consumed = l.settledManually || isPaid(l.paymentStatus);
+      if (!consumed && !settlements.get(l.contactId ?? '')?.settledCreditIds.includes(l.id)) g.credits += Math.max(0, total - (snapshot.creditApplied.get(l.id) ?? 0));
       continue;
     }
     const paid = l.settledManually ? total : snapshot.ledgerPaid.has(l.id) ? snapshot.ledgerPaid.get(l.id)! : isPaid(l.paymentStatus) ? total : 0;

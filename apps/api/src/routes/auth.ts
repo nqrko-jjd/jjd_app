@@ -65,6 +65,8 @@ authRouter.post(
     }
     clearLoginFailures(account);
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    // une ligne dans le Journal d'activité (qui, quand, quel type de compte) ; jamais bloquant
+    await prisma.auditLog.create({ data: { actorId: user.id, action: 'app.login', entity: 'connexion', entityId: user.id, meta: { role: user.role } } }).catch(() => undefined);
     const person = user.personId ? await prisma.person.findUnique({ where: { id: user.personId } }) : null;
     res.json({
       token: signToken(user.id),

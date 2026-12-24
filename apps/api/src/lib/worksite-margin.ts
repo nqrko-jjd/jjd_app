@@ -16,12 +16,18 @@ export async function worksiteQuotedHtBatch(worksiteIds: string[]): Promise<Map<
   if (worksiteIds.length === 0) return out;
   const quotes = await prisma.document.findMany({
     where: { kind: 'quote', worksiteId: { in: worksiteIds }, lockedAt: { not: null }, status: { in: ['accepted', 'sent'] } },
-    select: { worksiteId: true, status: true, totalHt: true },
+    select: { worksiteId: true, status: true, totalHt: true, title: true },
   });
+  // Un devis « facture de solde » sert seulement à sortir la dernière facture : le solde fait déjà
+  // partie du devis principal du chantier. Il ne s'ajoute donc pas au marché (sinon il compte 2 fois),
+  // sauf s'il est le seul devis du chantier.
+  const isSoldeQuote = (t: string | null) => /\bsolde\b/i.test(t ?? '');
+  const hasMainQuote = new Set(quotes.filter((q) => q.worksiteId && !isSoldeQuote(q.title)).map((q) => q.worksiteId!));
   const accepted = new Map<string, number>();
   const sent = new Map<string, number>();
   for (const q of quotes) {
     if (!q.worksiteId) continue;
+    if (isSoldeQuote(q.title) && hasMainQuote.has(q.worksiteId)) continue;
     const m = q.status === 'accepted' ? accepted : sent;
     m.set(q.worksiteId, (m.get(q.worksiteId) ?? 0) + q.totalHt);
   }
@@ -204,7 +210,7 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
   // rapprochés) fait foi — l'écriture comptable synchronisée n'est pas toujours reliée à la facture.
   const appInvoices = await prisma.document.findMany({
     where: { worksiteId, kind: { in: ['invoice', 'deposit_invoice'] }, status: { notIn: ['draft', 'declined'] } },
-    select: { number: true, status: true, totalTtc: true, paidAmount: true },
+    select: { number: true, status: true, totalTtc: true, paidAmount: true, title: true },
   });
   const appInvoiceNumbers = new Set(appInvoices.map((d) => d.number).filter((n): n is string => !!n));
   let toCollectTtc = 0;
@@ -252,9 +258,13 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
   // l'estimation par pointage (c'est elle qui sert à préparer la facture, cf. décompte mensuel).
   const labourCost = invoicedLabourCost > 0 ? invoicedLabourCost : timeAmount;
 
+  // Chantier terminé (statut « Facturé » / « Clôturé ») ou facture de solde payée : il n'y a plus rien à
+  // facturer — le marché vaut ce qui a été facturé, et la marge prévisionnelle devient la marge facturée.
+  const finished = ['invoiced', 'closed'].includes(ws.status ?? '') || appInvoices.some((d) => d.status === 'paid' && /\bsolde\b/i.test(d.title ?? ''));
+  const quoted = (await worksiteQuotedHtBatch([worksiteId])).get(worksiteId) ?? ws.quotedHt ?? 0;
   const margin = computeWorksiteMargin({
     entity: (ws.entity as Entity) ?? 'jjd',
-    quotedHt: (await worksiteQuotedHtBatch([worksiteId])).get(worksiteId) ?? ws.quotedHt ?? 0,
+    quotedHt: finished && invoicedHt > 0 ? invoicedHt : quoted,
     invoicedHt,
     paidHt,
     materialCost,

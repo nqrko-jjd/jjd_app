@@ -7,6 +7,7 @@ import {
   LayoutGrid, LayoutDashboard, Building2, CalendarDays, ListChecks, Clock, TrendingUp, FileText, Wallet, CreditCard,
   BarChart3, Euro, Warehouse, Contact, Users, UserRound, Truck, Wrench, Package, ScanLine, Flag, Settings, ExternalLink,
   MessageSquare, ClipboardList, BellRing, Search, ChevronDown, ChevronLeft, ChevronRight, X, Menu, LogOut, Sparkles, Megaphone, type LucideIcon,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useApi } from '@/lib/use-api';
@@ -128,6 +129,7 @@ const NAV: Group[] = [
     { href: '/app/achats', label: 'Achats / Dépenses', ic: Wallet, roles: ['admin', 'office'] },
     { href: '/app/finances', label: 'Finances', ic: Euro, roles: ['admin', 'office'] },
     { href: '/app/finances/fournisseurs', label: 'Comptes fournisseurs', ic: Contact, roles: ['admin', 'office'] },
+    { href: '/app/finances/controle', label: 'Contrôle des chiffres', ic: ClipboardCheck, roles: ['admin', 'office'] },
     { href: '/app/finances/banque', label: 'Rapprochement bancaire', ic: Wallet, roles: ['admin', 'office'] },
     { href: '/app/finances/cartes', label: 'Cartes & comptes', ic: CreditCard, roles: ['admin', 'office'] },
     { href: '/app/relances', label: 'Relances de paiement', ic: BellRing, roles: ['admin', 'office'] },

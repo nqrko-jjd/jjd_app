@@ -8,6 +8,7 @@ import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, requirePartner, OFFICE } from '../lib/auth.js';
 import { consolidatedPnl, profitShare, forecastReceivable } from '../lib/consolidated.js';
 import { analytics } from '../lib/analytics.js';
+import { numberChecks } from '../lib/number-checks.js';
 import { autoMatchAll, recomputeDocumentPayment, documentIdForLedger, suspiciousMatchTxIds } from '../lib/bank-match.js';
 import { cleanupBankMatches } from '../lib/bank-cleanup.js';
 import { parseBankCsv, decodeCsvBuffer, type ParsedBankRow } from '../lib/bank-csv.js';
@@ -95,6 +96,23 @@ financeRouter.get(
         entity: entity === 'jjd' || entity === 'tonton' || entity === 'm7' ? entity : undefined,
       }),
     );
+  }),
+);
+
+/** Contrôle des chiffres : vérifications automatiques (lib/number-checks.ts). Gardé 5 min en mémoire — c'est un calcul
+ *  lourd (grand livre, banque, comptes fournisseurs) ; `?refresh=1` le relance. */
+let checksCache: { at: number; data: Awaited<ReturnType<typeof numberChecks>> } | null = null;
+let checksRunning: Promise<Awaited<ReturnType<typeof numberChecks>>> | null = null;
+financeRouter.get(
+  '/checks',
+  requireAuth(...OFFICE),
+  asyncHandler(async (req, res) => {
+    const fresh = checksCache && Date.now() - checksCache.at < 5 * 60_000 && req.query.refresh !== '1';
+    if (!fresh) {
+      checksRunning ??= numberChecks().finally(() => { checksRunning = null; });
+      checksCache = { at: Date.now(), data: await checksRunning };
+    }
+    res.json(checksCache!.data);
   }),
 );
 

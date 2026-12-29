@@ -2,8 +2,8 @@ import { plannedProposals, brusselsDay } from './planned-time.js';
 import { prisma } from '../db.js';
 import { round2 } from '@jjd/shared';
 import { forecastReceivable } from './consolidated.js';
-import { allocationSnapshot } from './bank-allocation.js';
-import { purchaseRemaining } from './payment-tolerance.js';
+import { supplierAccounts } from './supplier-account.js';
+import { brusselsMonthStart } from './figures.js';
 import { creditedTtcMap } from './documents.js';
 
 const DAY = 86_400_000;
@@ -65,8 +65,9 @@ async function fieldTodayList(todayStart: Date, todayEnd: Date) {
 /** Le dashboard bureau : KPI du mois + file d'alertes triée par urgence. */
 export async function bureauDashboard() {
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  // bornes du mois en heure de Bruxelles (lib/figures.ts), pas celle du serveur
+  const monthStart = brusselsMonthStart(0, now);
+  const prevMonthStart = brusselsMonthStart(-1, now);
   const in30 = new Date(now.getTime() + 30 * DAY);
 
   // "Chantiers en cours" = statut in_progress uniquement — pas "planifié" (pas encore démarré)
@@ -77,21 +78,25 @@ export async function bureauDashboard() {
   const todayEnd = new Date(todayStart.getTime() + DAY);
 
   const [
-    invoicedMonth, invoicedPrevMonth, paidMonth, overdue, receivable, quotesPending, worksitesToInvoice,
+    invoicedMonth, invoicedPrevMonth, paidTx, overdue, receivable, quotesPending, worksitesToInvoice,
     expiringDocs, ctExpiring, activeCount, activeWorksites,
     crmNextActions, todayEvents, supplierOverdue, forecast, onHoldCount,
   ] = await Promise.all([
-    prisma.document.aggregate({
-      where: { kind: { in: ['invoice', 'deposit_invoice'] }, issuedOn: { gte: monthStart }, source: { not: 'demo' } }, _sum: { totalHt: true },
+    // Facturé du mois = factures émises − notes de crédit émises (brouillons exclus)
+    prisma.document.findMany({
+      where: { kind: { in: ['invoice', 'deposit_invoice', 'credit_note'] }, status: { not: 'draft' }, issuedOn: { gte: monthStart }, source: { not: 'demo' } }, select: { kind: true, totalHt: true },
     }),
-    prisma.document.aggregate({
-      where: { kind: { in: ['invoice', 'deposit_invoice'] }, issuedOn: { gte: prevMonthStart, lt: monthStart }, source: { not: 'demo' } }, _sum: { totalHt: true },
+    prisma.document.findMany({
+      where: { kind: { in: ['invoice', 'deposit_invoice', 'credit_note'] }, status: { not: 'draft' }, issuedOn: { gte: prevMonthStart, lt: monthStart }, source: { not: 'demo' } }, select: { kind: true, totalHt: true },
     }),
     // Encaissé = argent réellement reçu ce mois-ci : filtre sur la date de paiement
     // (paidOn), pas la date d'émission — une facture peut être émise un mois et payée
     // un autre. Bug corrigé le 2026-09-30 (filtrait par erreur sur issuedOn).
-    prisma.document.aggregate({
-      where: { kind: { in: ['invoice', 'deposit_invoice'] }, status: 'paid', paidOn: { gte: monthStart }, source: { not: 'demo' } }, _sum: { totalHt: true },
+    // Encaissé du mois = argent client réellement reçu ce mois (virements entrants rapprochés d'une vente), au prorata
+    // HT — les acomptes et paiements partiels comptent, pas seulement les factures soldées.
+    prisma.bankTransaction.findMany({
+      where: { bookingDate: { gte: monthStart }, amount: { gt: 0 } },
+      select: { amount: true, matches: { select: { amount: true, ledgerEntry: { select: { direction: true, ht: true, ttc: true } }, document: { select: { kind: true, totalHt: true, totalTtc: true } } } } },
     }),
     prisma.document.findMany({ where: { kind: { in: ['invoice', 'deposit_invoice'] }, status: 'overdue', source: { not: 'demo' } } }),
     prisma.document.findMany({ where: { kind: { in: ['invoice', 'deposit_invoice'] }, status: { in: ['sent', 'partial', 'overdue'] }, source: { not: 'demo' } } }),
@@ -121,10 +126,8 @@ export async function bureauDashboard() {
       select: { teamId: true },
     }),
     // factures d'achat échues et pas encore payées — pendant fournisseur, symétrique des « Impayés » client
-    prisma.ledgerEntry.findMany({
-      where: { direction: 'purchase', dueDate: { not: null, lt: now }, NOT: { paymentStatus: 'Payé' } },
-      select: { id: true, ht: true, ttc: true },
-    }),
+    // même calcul que les comptes fournisseurs (soldées, crédit auto, paiements partiels)
+    supplierAccounts(),
     forecastReceivable(),
     // chantiers « en observation / attente » (séchage, contrôle, attente terrain) : à garder à l'œil jusqu'à la reprise
     prisma.worksite.count({ where: { kind: 'project', status: 'on_hold', source: { not: 'demo' } } }),
@@ -139,12 +142,21 @@ export async function bureauDashboard() {
   const overdueAmount = round2(overdue.reduce((s, d) => s + leftOf(d), 0));
   const receivableAmount = round2(receivable.reduce((s, d) => s + leftOf(d), 0));
   const quotesPendingAmount = round2(quotesPending.reduce((s, d) => s + (d.totalHt || 0), 0));
-  // fournisseurs : on compte le RESTE à payer (paiements partiels rapprochés en banque déduits), pas la facture entière
-  const supplierPayments = supplierOverdue.length ? await allocationSnapshot() : null;
-  const supplierOverdueLeft = supplierOverdue
-    .map((e) => purchaseRemaining(Math.abs(e.ttc ?? e.ht), Math.min(Math.abs(e.ttc ?? e.ht), supplierPayments?.ledgerPaid.get(e.id) ?? 0)))
-    .filter((left) => left > 0.01);
+  const supplierOverdueLeft = supplierOverdue.flatMap((g) => g.invoices.filter((i) => i.remaining > 0.01 && i.dueDate && i.dueDate < now).map((i) => i.remaining));
   const supplierOverdueAmount = round2(supplierOverdueLeft.reduce((s, left) => s + left, 0));
+  const netHt = (docs: { kind: string; totalHt: number }[]) => round2(docs.reduce((s, d) => s + (d.kind === 'credit_note' ? -Math.abs(d.totalHt) : d.totalHt), 0));
+  let paidMonthHt = 0;
+  for (const t of paidTx) {
+    for (const m of t.matches) {
+      // la ligne peut viser l'écriture comptable ou directement la facture de l'app
+      const l = m.ledgerEntry?.direction === 'sale' ? { ht: m.ledgerEntry.ht, ttc: m.ledgerEntry.ttc ?? m.ledgerEntry.ht }
+        : m.document && ['invoice', 'deposit_invoice'].includes(m.document.kind) ? { ht: m.document.totalHt, ttc: m.document.totalTtc } : null;
+      if (!l) continue;
+      const ttc = Math.abs(l.ttc) || 1;
+      const part = m.amount ?? Math.min(t.amount ?? 0, ttc);
+      paidMonthHt += part * (l.ht / ttc);
+    }
+  }
 
   const alerts: Alert[] = [];
   if (overdue.length)
@@ -178,9 +190,9 @@ export async function bureauDashboard() {
 
   return {
     kpis: {
-      invoicedMonth: round2(invoicedMonth._sum.totalHt ?? 0),
-      invoicedPrevMonth: round2(invoicedPrevMonth._sum.totalHt ?? 0),
-      paidMonth: round2(paidMonth._sum.totalHt ?? 0),
+      invoicedMonth: netHt(invoicedMonth),
+      invoicedPrevMonth: netHt(invoicedPrevMonth),
+      paidMonth: round2(paidMonthHt),
       overdueAmount,
       overdueCount: overdue.length,
       supplierOverdueAmount,

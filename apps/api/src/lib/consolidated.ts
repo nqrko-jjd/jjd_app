@@ -3,6 +3,7 @@ import { prisma } from '../db.js';
 import { round2 } from '@jjd/shared';
 import { allWorksitesTransport } from './vehicle-cost.js';
 import { expandAllocations, allocationSelect } from './ledger-allocation.js';
+import { marketQuotes, isFinishedWorksite } from './figures.js';
 
 /**
  * P&L consolidé — reproduit l'onglet « Dashboard Général » du fichier Excel.
@@ -47,45 +48,10 @@ export function isOuvrierRemuneration(cat: string | null): boolean {
   return c === 'rémunération - ouvrier' || c === 'remuneration - ouvrier';
 }
 
-/**
- * Une note de crédit peut réduire une vente ("Note de crédit vente") ou un achat
- * ("Note de crédit") — le montant (déjà négatif) doit rejoindre le bon camp
- * (CA / coût), sinon vente et achat se neutralisent l'un l'autre à tort.
- */
-export function isCreditNoteSale(cat: string | null): boolean {
-  return norm(cat).includes('vente');
-}
-
-/**
- * Crédit / leasing véhicule : un financement, pas une dépense d'exploitation — seuls
- * les frais/intérêts réels (déjà dans « Charges ») comptent comme charge. Le capital
- * emprunté ou remboursé n'entre donc pas dans le calcul des dépenses.
- */
-export function isVehicleFinancing(cat: string | null): boolean {
-  return norm(cat) === 'crédit auto' || norm(cat) === 'credit auto';
-}
-
-/**
- * TVA (versements à l'État et remboursements du SPF Finances) : le compte de résultat est HORS TVA — ces mouvements n'en
- * font pas partie. Ils sont souvent remboursés (crédit de TVA) et ont parfois été saisis avec le mauvais signe ; on les
- * sort du résultat et on les montre à part.
- */
-export function isVat(cat: string | null): boolean {
-  return norm(cat) === 'tva';
-}
-
-/**
- * Montant HT signé : une note de crédit (fournisseur ou client) est TOUJOURS négative — elle réduit les achats (de l'argent
- * pour nous) ou le CA — quel que soit le signe sous lequel elle a été saisie ou importée.
- */
-export function htOf(e: { direction: string; ht: number }): number {
-  return e.direction === 'credit_note' ? -Math.abs(e.ht) : e.ht;
-}
-
-/** Bordereau déjà relié à sa facture : la facture porte la dépense, le bordereau ne compte pas une seconde fois. */
-export function isLinkedSlip(e: { direction: string; linkedInvoiceId?: string | null }): boolean {
-  return e.direction === 'delivery_slip' && !!e.linkedInvoiceId;
-}
+// Prédicats de base (notes de crédit, crédit auto, TVA, signe, bordereaux) : définis dans lib/figures.ts, règles communes à
+// toutes les pages ; réexportés ici pour les appels existants.
+export { isCreditNoteSale, isVehicleFinancing, isVat, htOf, isLinkedSlip } from './figures.js';
+import { isCreditNoteSale, isVehicleFinancing, isVat, htOf, isLinkedSlip } from './figures.js';
 
 /** Factures GT Light Concept (« Rémunération - Tonton ») : apporteur d'affaires / gestion de chantiers — une dépense normale,
  *  montrée sur sa propre ligne pour la suivre (le comptable la passe en sous-traitance générale). */
@@ -377,18 +343,17 @@ export async function forecastReceivable() {
     invoicedByWorksite.set(e.worksiteId!, (invoicedByWorksite.get(e.worksiteId!) ?? 0) + htOf(e)); // notes de crédit : toujours négatives
   }
 
-  // Mêmes règles que la fiche chantier (worksite-margin) : un devis « facture de solde » ne s'ajoute pas au devis
-  // principal, et un chantier terminé (Facturé / Clôturé) ou dont la facture de solde est payée n'a plus rien à facturer.
-  const isSolde = (t: string | null) => /\bsolde\b/i.test(t ?? '');
-  const hasMainQuote = new Set(acceptedQuotes.filter((q) => q.worksiteId && !isSolde(q.title)).map((q) => q.worksiteId!));
-  const finished = new Set([
-    ...worksites.filter((w) => ['invoiced', 'closed'].includes(w.status ?? '')).map((w) => w.id),
-    ...invoices.filter((i) => i.worksiteId && i.status === 'paid' && isSolde(i.title)).map((i) => i.worksiteId!),
-  ]);
+  // Règles communes (lib/figures.ts) : un devis « facture de solde » ne s'ajoute pas au devis principal, et un chantier
+  // terminé (Facturé / Clôturé, ou facture de solde payée) n'a plus rien à facturer.
+  const statusOf = new Map(worksites.map((w) => [w.id, w.status]));
+  const paidByWs = new Map<string, { status: string; title: string | null }[]>();
+  for (const i of invoices) if (i.worksiteId) paidByWs.set(i.worksiteId, [...(paidByWs.get(i.worksiteId) ?? []), { status: i.status, title: i.title }]);
+  const finished = new Set(worksites.filter((w) => isFinishedWorksite(statusOf.get(w.id), paidByWs.get(w.id))).map((w) => w.id));
+  const keptQuotes = new Set(marketQuotes(acceptedQuotes));
   const quotedByWorksite = new Map<string, number>();
   const orphanQuotes: { id: string; totalHt: number; number: string | null; subject: string | null; client: string | null }[] = [];
   for (const q of acceptedQuotes) {
-    if (q.worksiteId && (finished.has(q.worksiteId) || (isSolde(q.title) && hasMainQuote.has(q.worksiteId)))) continue;
+    if (!keptQuotes.has(q) || (q.worksiteId && finished.has(q.worksiteId))) continue;
     if (q.worksiteId) quotedByWorksite.set(q.worksiteId, (quotedByWorksite.get(q.worksiteId) ?? 0) + q.totalHt);
     else orphanQuotes.push({ id: q.id, totalHt: q.totalHt, number: q.number, subject: q.title, client: q.billingName ?? q.contact?.name ?? null });
   }

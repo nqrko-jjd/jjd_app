@@ -1,4 +1,5 @@
 import { expenseBucket } from './analytics-breakdown.js';
+import { revenueHt, expenseHt } from './figures.js';
 import { expandAllocations, allocationSelect } from './ledger-allocation.js';
 import { prisma } from '../db.js';
 import { round2 } from '@jjd/shared';
@@ -217,43 +218,44 @@ export async function analytics(input: AnalyticsInput = {}) {
     .sort((a, b) => b.margin - a.margin)
     .slice(0, 8);
 
-  /* ---------------- top clients (CA sur la fenêtre) ---------------- */
-  const salesByClient = await prisma.ledgerEntry.groupBy({
-    by: ['contactId'],
-    where: { direction: 'sale', contactId: { not: null }, date: { gte: win.from }, source: { not: 'demo' } },
-    _sum: { ht: true },
-    _count: true,
-  });
-  const contactIds = salesByClient.map((s) => s.contactId).filter((x): x is string => !!x);
-  const contacts = contactIds.length
-    ? await prisma.contact.findMany({ where: { id: { in: contactIds } }, select: { id: true, name: true } })
-    : [];
-  const cName = new Map(contacts.map((c) => [c.id, c.name]));
-  const topClients = salesByClient
-    .map((s) => ({ name: cName.get(s.contactId!) ?? '—', revenue: round2(s._sum.ht ?? 0), invoices: s._count }))
+  /* ---------------- top clients / top fournisseurs (règles communes, lib/figures.ts) ---------------- */
+  // CA net (notes de crédit de vente déduites) et achats nets (notes de crédit fournisseurs déduites ; TVA, bordereaux
+  // reliés et crédit auto exclus), sur la même fenêtre et la même population que les totaux ci-dessus.
+  const byClient = new Map<string, { total: number; count: number }>();
+  const bySupplier = new Map<string, { total: number; count: number }>();
+  for (const e of ledger) {
+    if (!e.date || !e.contactId || monthKey(e.date) < curFromKey || monthKey(e.date) >= afterKey) continue;
+    if (!keep(entityOf(e.categoryRaw, e.worksite?.entity ?? null))) continue;
+    const rev = revenueHt(e);
+    if (rev != null) {
+      const c = byClient.get(e.contactId) ?? { total: 0, count: 0 };
+      c.total += rev; if (e.direction === 'sale') c.count++;
+      byClient.set(e.contactId, c);
+      continue;
+    }
+    const exp = expenseHt(e);
+    if (exp != null) {
+      const c = bySupplier.get(e.contactId) ?? { total: 0, count: 0 };
+      c.total += exp; if (e.direction === 'purchase') c.count++;
+      bySupplier.set(e.contactId, c);
+    }
+  }
+  const partyIds = [...new Set([...byClient.keys(), ...bySupplier.keys()])];
+  const parties = partyIds.length ? await prisma.contact.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } }) : [];
+  const pName = new Map(parties.map((c) => [c.id, c.name]));
+  const topClients = [...byClient.entries()]
+    .map(([id, v]) => ({ name: pName.get(id) ?? '—', revenue: round2(v.total), invoices: v.count }))
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 10);
-
-  /* ---------------- top fournisseurs (achats HT sur la fenêtre) ---------------- */
-  const buysBySupplier = await prisma.ledgerEntry.groupBy({
-    by: ['contactId'],
-    where: { direction: 'purchase', contactId: { not: null }, date: { gte: win.from }, source: { not: 'demo' } },
-    _sum: { ht: true },
-    _count: true,
-  });
-  const supplierIds = buysBySupplier.map((s) => s.contactId).filter((x): x is string => !!x);
-  const suppliers = supplierIds.length
-    ? await prisma.contact.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true } })
-    : [];
-  const sName = new Map(suppliers.map((c) => [c.id, c.name]));
-  const topSuppliers = buysBySupplier
-    .map((s) => ({ name: sName.get(s.contactId!) ?? '—', total: round2(s._sum.ht ?? 0), invoices: s._count }))
+  const topSuppliers = [...bySupplier.entries()]
+    .map(([id, v]) => ({ name: pName.get(id) ?? '—', total: round2(v.total), invoices: v.count }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 10);
 
   /* ---------------- devis ---------------- */
   const q = { sent: 0, accepted: 0, declined: 0, pending: 0, pipelineHt: 0 };
   for (const d of docs) {
+    if (d.status === 'draft') continue; // un brouillon n'a pas été envoyé
     if (d.status === 'accepted') q.accepted++;
     else if (d.status === 'declined' || d.status === 'expired') q.declined++;
     else if (d.status === 'sent') { q.pending++; q.pipelineHt += d.totalHt; }

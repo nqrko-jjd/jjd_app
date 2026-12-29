@@ -1,3 +1,5 @@
+import { marketQuotes, isFinishedWorksite, documentDueTtc } from './figures.js';
+import { creditedTtcMap } from './documents.js';
 import { computeWorksiteMargin, type Entity, type WorksiteMargin } from '@jjd/shared';
 import { prisma } from '../db.js';
 import { worksiteTransport, type WorksiteTransport } from './vehicle-cost.js';
@@ -11,30 +13,53 @@ import { isOuvrierRemuneration, isCreditNoteSale, isVehicleFinancing, paidFracti
  * ou encore en brouillon ne comptent pas. Un chantier sans devis dans le logiciel garde le
  * montant historique importé d'Excel (`Worksite.quotedHt`).
  */
-export async function worksiteQuotedHtBatch(worksiteIds: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+export interface WorksiteMarket { quotedHt: number | null; acceptedHt: number; finished: boolean }
+
+/**
+ * Marché d'un chantier, d'après les devis du logiciel — règle unique (lib/figures.ts) pour la fiche, la liste, le prévisionnel
+ * Finances : `quotedHt` = devis acceptés (à défaut, devis envoyés), `acceptedHt` = devis acceptés seulement (base du « reste à
+ * facturer »), les devis « facture de solde » ne s'ajoutant pas au devis principal ; `finished` = chantier Facturé / Clôturé ou
+ * facture de solde payée (plus rien à facturer).
+ */
+export async function worksiteMarketBatch(worksiteIds: string[]): Promise<Map<string, WorksiteMarket>> {
+  const out = new Map<string, WorksiteMarket>();
   if (worksiteIds.length === 0) return out;
-  const quotes = await prisma.document.findMany({
-    where: { kind: 'quote', worksiteId: { in: worksiteIds }, lockedAt: { not: null }, status: { in: ['accepted', 'sent'] } },
-    select: { worksiteId: true, status: true, totalHt: true, title: true },
-  });
-  // Un devis « facture de solde » sert seulement à sortir la dernière facture : le solde fait déjà
-  // partie du devis principal du chantier. Il ne s'ajoute donc pas au marché (sinon il compte 2 fois),
-  // sauf s'il est le seul devis du chantier.
-  const isSoldeQuote = (t: string | null) => /\bsolde\b/i.test(t ?? '');
-  const hasMainQuote = new Set(quotes.filter((q) => q.worksiteId && !isSoldeQuote(q.title)).map((q) => q.worksiteId!));
+  const [quotes, worksites, soldeInvoices] = await Promise.all([
+    prisma.document.findMany({
+      where: { kind: 'quote', worksiteId: { in: worksiteIds }, lockedAt: { not: null }, status: { in: ['accepted', 'sent'] }, source: { not: 'demo' } },
+      select: { worksiteId: true, status: true, totalHt: true, title: true },
+    }),
+    prisma.worksite.findMany({ where: { id: { in: worksiteIds } }, select: { id: true, status: true } }),
+    prisma.document.findMany({
+      where: { kind: { in: ['invoice', 'deposit_invoice'] }, worksiteId: { in: worksiteIds }, status: 'paid' },
+      select: { worksiteId: true, status: true, title: true },
+    }),
+  ]);
   const accepted = new Map<string, number>();
   const sent = new Map<string, number>();
-  for (const q of quotes) {
+  for (const q of marketQuotes(quotes)) {
     if (!q.worksiteId) continue;
-    if (isSoldeQuote(q.title) && hasMainQuote.has(q.worksiteId)) continue;
     const m = q.status === 'accepted' ? accepted : sent;
     m.set(q.worksiteId, (m.get(q.worksiteId) ?? 0) + q.totalHt);
   }
+  const statusOf = new Map(worksites.map((w) => [w.id, w.status]));
   for (const id of worksiteIds) {
-    const v = accepted.get(id) ?? sent.get(id);
-    if (v != null) out.set(id, Math.round(v * 100) / 100);
+    const a = accepted.get(id);
+    const v = a ?? sent.get(id);
+    out.set(id, {
+      quotedHt: v != null ? Math.round(v * 100) / 100 : null,
+      acceptedHt: Math.round((a ?? 0) * 100) / 100,
+      finished: isFinishedWorksite(statusOf.get(id), soldeInvoices.filter((d) => d.worksiteId === id)),
+    });
   }
+  return out;
+}
+
+/** Montant devisé par chantier (voir worksiteMarketBatch). */
+export async function worksiteQuotedHtBatch(worksiteIds: string[]): Promise<Map<string, number>> {
+  const market = await worksiteMarketBatch(worksiteIds);
+  const out = new Map<string, number>();
+  for (const [id, m] of market) if (m.quotedHt != null) out.set(id, m.quotedHt);
   return out;
 }
 
@@ -210,14 +235,15 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
   // rapprochés) fait foi — l'écriture comptable synchronisée n'est pas toujours reliée à la facture.
   const appInvoices = await prisma.document.findMany({
     where: { worksiteId, kind: { in: ['invoice', 'deposit_invoice'] }, status: { notIn: ['draft', 'declined'] } },
-    select: { number: true, status: true, totalTtc: true, paidAmount: true, title: true },
+    select: { id: true, number: true, status: true, totalTtc: true, paidAmount: true, title: true },
   });
+  const creditedApp = await creditedTtcMap(appInvoices.map((d) => d.id));
   const appInvoiceNumbers = new Set(appInvoices.map((d) => d.number).filter((n): n is string => !!n));
   let toCollectTtc = 0;
   let toCollectCount = 0;
   for (const d of appInvoices) {
     if (['paid', 'credited'].includes(d.status)) continue;
-    const due = (d.totalTtc ?? 0) - (d.paidAmount ?? 0);
+    const due = documentDueTtc(d, creditedApp.get(d.id) ?? 0); // notes de crédit déduites (lib/figures.ts)
     if (due > 0.005) { toCollectTtc += due; toCollectCount++; }
   }
   let materialCost = 0;
@@ -260,8 +286,9 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
 
   // Chantier terminé (statut « Facturé » / « Clôturé ») ou facture de solde payée : il n'y a plus rien à
   // facturer — le marché vaut ce qui a été facturé, et la marge prévisionnelle devient la marge facturée.
-  const finished = ['invoiced', 'closed'].includes(ws.status ?? '') || appInvoices.some((d) => d.status === 'paid' && /\bsolde\b/i.test(d.title ?? ''));
-  const quoted = (await worksiteQuotedHtBatch([worksiteId])).get(worksiteId) ?? ws.quotedHt ?? 0;
+  const market = (await worksiteMarketBatch([worksiteId])).get(worksiteId)!;
+  const finished = market.finished;
+  const quoted = market.quotedHt ?? ws.quotedHt ?? 0;
   const margin = computeWorksiteMargin({
     entity: (ws.entity as Entity) ?? 'jjd',
     quotedHt: finished && invoicedHt > 0 ? invoicedHt : quoted,
@@ -271,5 +298,9 @@ export async function worksiteMargin(worksiteId: string): Promise<WorksiteMargin
     labourCost,
     vehicleCost: transport.cost,
   });
+  // Reste à facturer = devis ACCEPTÉS − facturé (même règle que le prévisionnel Finances) ; chantier terminé → 0.
+  // Sans devis du logiciel, on garde le montant historique importé de l'Excel.
+  if (finished) margin.leftToInvoice = 0;
+  else if (market.quotedHt != null) margin.leftToInvoice = market.acceptedHt > 0 ? Math.round((market.acceptedHt - invoicedHt) * 100) / 100 : 0;
   return { ...margin, toCollectTtc: Math.round(toCollectTtc * 100) / 100, toCollectCount, transport, labour };
 }

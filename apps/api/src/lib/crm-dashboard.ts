@@ -2,6 +2,7 @@
  * Tableau de bord commercial : tout vient des données réelles (fiches, journal des échanges, historique des étapes,
  * devis). Rien n'est estimé : un indicateur sans source (réponses aux mailings, campagnes) est renvoyé à null.
  */
+import { isSoldeTitle } from './figures.js';
 import type { Prisma } from '@prisma/client';
 import { CRM_OPEN_STAGES } from '@jjd/shared';
 import { prisma } from '../db.js';
@@ -48,7 +49,7 @@ export async function crmDashboard(f: DashFilters) {
     }),
     prisma.crmStageChange.findMany({ where: { at: range }, select: { opportunityId: true, toStage: true, at: true } }),
     prisma.document.findMany({ where: { kind: 'quote', sentAt: range, worksiteId: { not: null } }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, createdAt: true } }),
-    prisma.document.findMany({ where: { kind: 'quote', acceptedOn: range, status: 'accepted', worksiteId: { not: null } }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, acceptedOn: true, createdAt: true } }),
+    prisma.document.findMany({ where: { kind: 'quote', acceptedOn: range, status: 'accepted', worksiteId: { not: null } }, select: { id: true, totalHt: true, createdById: true, worksiteId: true, contactId: true, acceptedOn: true, createdAt: true, title: true } }),
     prisma.crmProfile.count({ where: { ...profileWhere, nextActionOn: { lte: endOfToday }, status: { notIn: ['do_not_contact', 'not_interested'] } } }),
     prisma.user.findMany({ where: { role: { in: ['admin', 'office', 'sales'] }, active: true }, select: { id: true, email: true, role: true, person: { select: { displayName: true, firstName: true } } } }),
     prisma.crmStageChange.findMany({ where: { at: range, toStage: { in: ['first_job', 'won', 'lost'] } }, select: { opportunityId: true, toStage: true } }),
@@ -73,8 +74,12 @@ export async function crmDashboard(f: DashFilters) {
     if (f.region && o.contact?.crmProfile?.region !== f.region) return false;
     return true;
   };
+  // CA signé : un devis « facture de solde » sur un chantier qui a déjà son devis principal n'est pas du nouveau chiffre
+  // d'affaires (règle commune, lib/figures.ts)
+  const soldeWs = [...new Set(quotesAccepted.filter((q) => isSoldeTitle(q.title)).map((q) => q.worksiteId!))];
+  const withMain = new Set(soldeWs.length ? (await prisma.document.findMany({ where: { kind: 'quote', status: 'accepted', worksiteId: { in: soldeWs } }, select: { worksiteId: true, title: true } })).filter((q) => !isSoldeTitle(q.title)).map((q) => q.worksiteId!) : []);
   const sent = quotesSent.filter(quoteInScope);
-  const accepted = quotesAccepted.filter(quoteInScope);
+  const accepted = quotesAccepted.filter(quoteInScope).filter((q) => !(isSoldeTitle(q.title) && withMain.has(q.worksiteId!)));
 
   const contacted = new Set(actsInRange.filter((a) => a.kind !== 'note').map((a) => a.contactId ?? a.opportunity?.contactId ?? a.opportunityId));
   const calls = actsInRange.filter((a) => a.kind === 'call').length;

@@ -27,7 +27,8 @@ import { unitDisplay } from '../lib/units.js';
 import { renderPvPdf } from './pv.js';
 import { UPLOADS_DIR, storeImage, storeFile } from '../lib/media.js';
 import { LOCALES, translateUiStrings } from '../lib/translate.js';
-import { getCompany } from '../lib/documents.js';
+import { getCompany, creditedTtcMap } from '../lib/documents.js';
+import { documentDueTtc } from '../lib/figures.js';
 import { sanitizeLineHtml } from '../lib/sanitize.js';
 import { renderEpcQrDataUrl, isValidBelgianIban } from '../lib/epc-qr.js';
 import { getDocPdfBuffer } from './documents.js';
@@ -380,6 +381,7 @@ portalRouter.get(
         orderBy: { startAt: 'asc' },
       }),
     ]);
+    const creditedUnpaid = await creditedTtcMap(unpaid.map((d) => d.id));
     const evBy = new Map<string, { startAt: Date; endAt: Date; allDay: boolean; title: string | null }[]>();
     for (const e of wsEvents) if (e.worksiteId) { const l = evBy.get(e.worksiteId) ?? []; l.push(e); evBy.set(e.worksiteId, l); }
     const nextVisit = (id: string) => {
@@ -388,7 +390,7 @@ portalRouter.get(
     };
     const todo = [
       ...quotes.map((d) => ({ kind: 'quote' as const, id: d.id, title: d.title ?? `Devis ${d.number}`, building: d.worksite?.acp?.name ?? null, amount: d.totalTtc, date: d.issuedOn, due: d.dueOn, href: `/portail/devis/${d.id}` })),
-      ...unpaid.map((d) => ({ kind: 'invoice' as const, id: d.id, title: d.worksite?.title ?? `${DOC_KIND_LABEL[d.kind] ?? 'Facture'} ${d.number}`, number: d.number, building: d.worksite?.acp?.name ?? null, amount: Math.max(0, d.totalTtc - (d.paidAmount ?? 0)), date: d.issuedOn, due: d.dueOn, overdue: d.status === 'overdue' || (!!d.dueOn && d.dueOn.getTime() < Date.now()), href: `/portail/documents?payer=${d.id}` })),
+      ...unpaid.map((d) => ({ kind: 'invoice' as const, id: d.id, title: d.worksite?.title ?? `${DOC_KIND_LABEL[d.kind] ?? 'Facture'} ${d.number}`, number: d.number, building: d.worksite?.acp?.name ?? null, amount: documentDueTtc(d, creditedUnpaid.get(d.id) ?? 0), date: d.issuedOn, due: d.dueOn, overdue: d.status === 'overdue' || (!!d.dueOn && d.dueOn.getTime() < Date.now()), href: `/portail/documents?payer=${d.id}` })),
       ...newRequests.map((r) => ({ kind: 'request' as const, id: r.id, title: r.title, building: r.acp?.name ?? null, amount: null, date: r.createdAt, due: null, href: '/portail/interventions' })),
     ];
 
@@ -1450,7 +1452,8 @@ portalRouter.get(
     if (!d || !isInvoice(d.kind)) throw new HttpError(404, 'Facture introuvable');
     const company = await getCompany();
     // facture annulée par une note de crédit : plus rien à payer
-    const amount = d.status === 'credited' ? 0 : Math.round(Math.max(0, d.totalTtc - (d.paidAmount ?? 0)) * 100) / 100;
+    // reste dû = total − payé − notes de crédit émises dessus (règle commune, lib/figures.ts)
+    const amount = documentDueTtc(d, (await creditedTtcMap([d.id])).get(d.id) ?? 0);
     const iban = company.iban;
     const communication = d.structuredComm || d.number;
     const qr = amount > 0 && isValidBelgianIban(iban)

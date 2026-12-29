@@ -10,7 +10,7 @@ import { prisma, nextWorksiteRef } from '../db.js';
 import { insensitive } from '../lib/search.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { requireAuth, STAFF, OFFICE, SALES } from '../lib/auth.js';
-import { worksiteMargin, worksiteInvoicedHtBatch, withQuotedFromDocuments } from '../lib/worksite-margin.js';
+import { worksiteMargin, worksiteInvoicedHtBatch, withQuotedFromDocuments, worksiteMarketBatch } from '../lib/worksite-margin.js';
 import { geocode } from '../lib/geocode.js';
 import { autoGeocodeWorksite } from '../lib/worksite-geo.js';
 import { syncChantierSafe } from '../lib/bricoloc.js';
@@ -101,9 +101,15 @@ worksitesRouter.get(
     ]);
     const items = byRef ? byRef.map((id) => rows.find((r) => r.id === id)!).filter(Boolean) : rows;
     const invoicedById = await worksiteInvoicedHtBatch(items.map((w) => w.id));
-    const withQuotes = await withQuotedFromDocuments(items);
+    const market = await worksiteMarketBatch(items.map((w) => w.id));
     res.json({
-      items: withQuotes.map(({ acp, ...w }) => ({ ...w, building: acp, invoicedHt: invoicedById.get(w.id) ?? 0 })),
+      // même règle que la fiche (lib/figures.ts) : chantier terminé → le devisé vaut le facturé (plus rien à facturer)
+      items: items.map(({ acp, ...w }) => {
+        const m = market.get(w.id);
+        const invoicedHt = invoicedById.get(w.id) ?? 0;
+        const quotedHt = m?.finished && invoicedHt > 0 ? invoicedHt : m?.quotedHt ?? w.quotedHt;
+        return { ...w, quotedHt, building: acp, invoicedHt };
+      }),
       page, pageSize, totalCount, totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
     });
   }),

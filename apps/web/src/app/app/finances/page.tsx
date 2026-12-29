@@ -234,7 +234,7 @@ export default function FinancesPage() {
 
           {user?.isPartner && share && (
             <>
-              <div className="section-title">Partage des bénéfices <span className="hint">réservé aux associés · marges réelles par chantier</span></div>
+              <div className="section-title">Partage des bénéfices <span className="hint">réservé aux associés · depuis le début (ne suit pas l’année choisie) · marges réelles par chantier</span></div>
               <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', marginBottom: '2rem' }}>
                 <div className="card card-pad">
                   <div className="eyebrow">JJD — {share.jjd.worksites} chantiers</div>

@@ -1,6 +1,7 @@
 import { allocationSnapshot } from './bank-allocation.js';
 import { round2 } from '@jjd/shared';
 import { prisma } from '../db.js';
+import { creditedTtcMap } from './documents.js';
 import { isCreditNoteSale, isPaid } from './consolidated.js';
 
 /**
@@ -23,20 +24,25 @@ export function txRemaining(tx: { amount: number | null; matches: { amount: numb
 export async function clientAccount(contactId: string) {
   const ledger = await prisma.ledgerEntry.findMany({
     where: { contactId, direction: { in: ['sale', 'credit_note'] }, source: { not: 'demo' } },
-    select: { id: true, direction: true, ht: true, ttc: true, paymentStatus: true, categoryRaw: true, document: { select: { status: true, paidAmount: true, totalTtc: true } } },
+    select: { id: true, direction: true, ht: true, ttc: true, paymentStatus: true, categoryRaw: true, document: { select: { id: true, status: true, paidAmount: true, totalTtc: true } } },
   });
   const snapshot = await allocationSnapshot();
+  // notes de crédit émises sur une facture de l'app : réduisent ce qui reste dû (règle commune, lib/figures.ts)
+  const credited = await creditedTtcMap(ledger.map((e) => e.document?.id).filter((x): x is string => !!x));
   let invoicedTtc = 0;
   let openTtc = 0;
   for (const e of ledger) {
     const ttc = e.ttc ?? e.ht ?? 0;
     if (e.direction === 'sale') {
       invoicedTtc += ttc;
-      if (snapshot.ledgerPaid.has(e.id)) {
-        openTtc += Math.max(0, ttc - snapshot.ledgerPaid.get(e.id)!);
+      const cr = e.document ? credited.get(e.document.id) ?? 0 : 0;
+      if (e.document?.status === 'credited') {
+        // entièrement créditée : plus rien à encaisser
+      } else if (snapshot.ledgerPaid.has(e.id)) {
+        openTtc += Math.max(0, ttc - snapshot.ledgerPaid.get(e.id)! - cr);
       } else if (!isPaid(e.paymentStatus)) {
         const part = e.document && e.document.status === 'partial' ? Math.min(ttc, e.document.paidAmount) : 0; // payée partiellement : seul le reste est dû
-        openTtc += ttc - part;
+        openTtc += Math.max(0, ttc - part - cr);
       }
     } else if (isCreditNoteSale(e.categoryRaw)) {
       invoicedTtc += ttc; // notes de crédit : montants négatifs

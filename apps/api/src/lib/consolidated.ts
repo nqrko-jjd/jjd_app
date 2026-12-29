@@ -355,7 +355,7 @@ export async function forecastReceivable() {
     }),
     prisma.document.findMany({
       where: { kind: { in: ['invoice', 'deposit_invoice'] }, status: { not: 'draft' }, source: { not: 'demo' } },
-      select: { worksiteId: true, totalHt: true, parentId: true },
+      select: { worksiteId: true, totalHt: true, parentId: true, title: true, status: true },
     }),
     // facturé par chantier = grand livre (même base que la fiche chantier) : il reprend aussi les factures importées de l'Excel,
     // qui n'ont pas de Document ; les factures et notes de crédit créées dans l'appli y sont synchronisées.
@@ -363,7 +363,7 @@ export async function forecastReceivable() {
       where: { direction: { in: ['sale', 'credit_note'] }, worksiteId: { not: null } },
       select: { worksiteId: true, ht: true, direction: true, categoryRaw: true },
     }),
-    prisma.worksite.findMany({ where: { kind: 'project', source: { not: 'demo' } }, select: { id: true, ref: true, title: true } }),
+    prisma.worksite.findMany({ where: { kind: 'project', source: { not: 'demo' } }, select: { id: true, ref: true, title: true, status: true } }),
   ]);
   const worksiteLabel = new Map(worksites.map((w) => [w.id, { ref: w.ref, title: w.title }]));
 
@@ -377,9 +377,18 @@ export async function forecastReceivable() {
     invoicedByWorksite.set(e.worksiteId!, (invoicedByWorksite.get(e.worksiteId!) ?? 0) + htOf(e)); // notes de crédit : toujours négatives
   }
 
+  // Mêmes règles que la fiche chantier (worksite-margin) : un devis « facture de solde » ne s'ajoute pas au devis
+  // principal, et un chantier terminé (Facturé / Clôturé) ou dont la facture de solde est payée n'a plus rien à facturer.
+  const isSolde = (t: string | null) => /\bsolde\b/i.test(t ?? '');
+  const hasMainQuote = new Set(acceptedQuotes.filter((q) => q.worksiteId && !isSolde(q.title)).map((q) => q.worksiteId!));
+  const finished = new Set([
+    ...worksites.filter((w) => ['invoiced', 'closed'].includes(w.status ?? '')).map((w) => w.id),
+    ...invoices.filter((i) => i.worksiteId && i.status === 'paid' && isSolde(i.title)).map((i) => i.worksiteId!),
+  ]);
   const quotedByWorksite = new Map<string, number>();
   const orphanQuotes: { id: string; totalHt: number; number: string | null; subject: string | null; client: string | null }[] = [];
   for (const q of acceptedQuotes) {
+    if (q.worksiteId && (finished.has(q.worksiteId) || (isSolde(q.title) && hasMainQuote.has(q.worksiteId)))) continue;
     if (q.worksiteId) quotedByWorksite.set(q.worksiteId, (quotedByWorksite.get(q.worksiteId) ?? 0) + q.totalHt);
     else orphanQuotes.push({ id: q.id, totalHt: q.totalHt, number: q.number, subject: q.title, client: q.billingName ?? q.contact?.name ?? null });
   }
